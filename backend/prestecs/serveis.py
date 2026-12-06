@@ -271,6 +271,19 @@ class LliuramentSenseRecollida(ParadaAmbComandaInvalida):
         )
 
 
+class ParadaDUnDiaFutur(Exception):
+    """La parada és d'una ruta de demà o d'un altre dia que encara no ha arribat."""
+
+    def __init__(self):
+        super().__init__("Aquesta parada és d'una ruta d'un altre dia i encara no es pot marcar.")
+
+
+def comprova_que_la_ruta_es_d_avui_o_d_abans(parada):
+    """La ruta de demà només es pot consultar (US25): les parades no es poden marcar."""
+    if parada.ruta.data > timezone.localdate():
+        raise ParadaDUnDiaFutur()
+
+
 def completa_parada(parada):
     """Completa una parada i canvia l'estat de la comanda en la mateixa transacció.
 
@@ -289,6 +302,8 @@ def completa_parada(parada):
             .select_related("ruta", "comanda")
             .get(pk=parada.pk)
         )
+
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
 
         if parada.estat == Parada.Estat.COMPLETADA:
             raise ParadaJaCompletada()
@@ -344,6 +359,8 @@ def fallar_parada(parada, motiu):
             .select_related("ruta", "comanda")
             .get(pk=parada.pk)
         )
+
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
 
         if parada.estat == Parada.Estat.FALLIDA:
             if parada.motiu == motiu:

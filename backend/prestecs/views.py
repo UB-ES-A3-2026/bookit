@@ -29,6 +29,7 @@ from prestecs.serializers import (
 from prestecs.serveis import (
     LlibresSenseEstoc,
     ParadaAmbComandaInvalida,
+    ParadaDUnDiaFutur,
     ParadaEnEstatTerminal,
     ParadaFallarJaFallida,
     ParadaJaCompletada,
@@ -337,7 +338,7 @@ class CompletarParadaView(APIView):
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
             )
-        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida) as error:
+        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
@@ -370,7 +371,7 @@ class FallarParadaView(APIView):
                     {"detail": "La parada ja està fallida amb un motiu diferent."},
                     status=status.HTTP_409_CONFLICT,
                 )
-        except ParadaNoEsPotFallar as error:
+        except (ParadaNoEsPotFallar, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
