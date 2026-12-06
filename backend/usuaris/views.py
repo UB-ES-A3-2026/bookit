@@ -12,7 +12,13 @@ from django.utils.http import urlsafe_base64_decode
 from rest_framework import generics
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.status import (HTTP_200_OK, HTTP_400_BAD_REQUEST, HTTP_409_CONFLICT)
+from rest_framework.status import (
+    HTTP_200_OK,
+    HTTP_201_CREATED,
+    HTTP_400_BAD_REQUEST,
+    HTTP_409_CONFLICT,
+)
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from usuaris.models import Adreca, FranjaDisponibilitat, Usuari
 from usuaris.permisos import EsRepartidorValidat
@@ -33,8 +39,9 @@ from usuaris.serializers import (
 class RegistreView(generics.CreateAPIView):
     """Registra un usuari nou (US1). Contracte a `docs/api-registre.md`.
 
-    Retorna 201 amb les dades de l'usuari creat (sense la contrasenya) o 400 amb
-    els errors agrupats per camp.
+    Retorna 201 amb les dades de l'usuari creat (sense la contrasenya) i els tokens
+    `access` i `refresh`, perquè quedi amb la sessió iniciada (US24), o 400 amb els
+    errors agrupats per camp.
     """
 
     serializer_class = UsuariRegistreSerializer
@@ -43,6 +50,20 @@ class RegistreView(generics.CreateAPIView):
     # Sense autenticació: així una sessió oberta (p. ex. de l'admin)
     # no obliga a enviar el token CSRF.
     authentication_classes = []
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        usuari = serializer.save()
+        # Els mateixos tokens que retorna l'inici de sessió. Només els rep el rol
+        # usuari: els repartidors i les biblioteques s'han de validar abans d'entrar.
+        refresc = RefreshToken.for_user(usuari)
+        dades = {
+            **serializer.data,
+            "access": str(refresc.access_token),
+            "refresh": str(refresc),
+        }
+        return Response(dades, status=HTTP_201_CREATED)
 
 
 class UsuariActualView(generics.RetrieveAPIView):
