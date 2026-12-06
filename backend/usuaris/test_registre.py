@@ -33,7 +33,19 @@ def test_registre_correcte_retorna_201_amb_les_dades_de_l_usuari(client):
         "adreca": "C/ Major 1, 08001 Barcelona",
         "num_carnet": "1234567890",
         "rol": "usuari",
+        "access": cos["access"],
+        "refresh": cos["refresh"],
     }
+
+
+@pytest.mark.django_db
+def test_el_registre_deixa_la_sessio_iniciada(client):
+    cos = client.post(URL, dades_valides(), content_type="application/json").json()
+
+    resposta = client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {cos['access']}")
+
+    assert resposta.status_code == 200
+    assert resposta.json()["correu"] == "anna@example.com"
 
 
 @pytest.mark.django_db
