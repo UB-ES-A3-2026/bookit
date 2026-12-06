@@ -76,6 +76,9 @@ class BibliotecaAdmin(admin.ModelAdmin):
     Les biblioteques es registren des de l'API. Aquí només s'hi completa
     l'adreça i les coordenades, que fan servir el mapa de la ruta del
     repartidor i la cerca de biblioteques properes.
+
+    Quan canvia l'adreça, les coordenades es calculen soles (US28), tret que
+    també s'hagin escrit a mà en el mateix canvi.
     """
 
     list_display = ["nom", "correu", "carrer", "numero_porta", "te_ubicacio"]
@@ -90,9 +93,10 @@ class BibliotecaAdmin(admin.ModelAdmin):
             {
                 "fields": ["latitud", "longitud"],
                 "description": (
-                    "Coordenades en graus decimals (per exemple, 41.385064 i "
-                    "2.173404). Sense coordenades, les recollides d'aquesta "
-                    "biblioteca no surten al mapa de la ruta."
+                    "Es calculen soles a partir de l'adreça quan aquesta canvia. "
+                    "Si cal, es poden escriure a mà en graus decimals (per "
+                    "exemple, 41.385064 i 2.173404). Sense coordenades, les "
+                    "recollides d'aquesta biblioteca no surten al mapa de la ruta."
                 ),
             },
         ),
@@ -111,3 +115,25 @@ class BibliotecaAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        ha_canviat_adreca = {"carrer", "numero_porta"} & set(form.changed_data)
+        coordenades_a_ma = {"latitud", "longitud"} & set(form.changed_data)
+        if not ha_canviat_adreca or coordenades_a_ma:
+            return
+
+        if obj.calcula_coordenades():
+            self.message_user(
+                request,
+                "S'han calculat les coordenades a partir de l'adreça nova.",
+                messages.SUCCESS,
+            )
+        else:
+            self.message_user(
+                request,
+                "No s'han pogut calcular les coordenades d'aquesta adreça. "
+                "Revisa-la o escriu les coordenades a mà: fins llavors, les "
+                "recollides d'aquesta biblioteca no surten al mapa de la ruta.",
+                messages.WARNING,
+            )
