@@ -1,5 +1,7 @@
 """Vistes de l'API del mòdul prestecs."""
 
+from datetime import timedelta
+
 from django.db.models import F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -27,6 +29,7 @@ from prestecs.serializers import (
 from prestecs.serveis import (
     LlibresSenseEstoc,
     ParadaAmbComandaInvalida,
+    ParadaDUnDiaFutur,
     ParadaEnEstatTerminal,
     ParadaFallarJaFallida,
     ParadaJaCompletada,
@@ -256,14 +259,19 @@ def missatge_no_llesta(estat_actual):
     return f"Aquesta comanda no es pot marcar com a llesta perquè està {estat}."
 
 class RutaAvuiView(APIView):
+    """Parades de la ruta d'avui del repartidor, en l'ordre en què les ha de fer."""
+
     permission_classes = [EsRepartidorValidat]
+
+    def data_ruta(self):
+        return timezone.localdate()
 
     def get(self, request):
         ruta = (
             Ruta.objects
             .filter(
                 repartidor=request.user,
-                data=timezone.localdate(),
+                data=self.data_ruta(),
             )
             .first()
         )
@@ -281,6 +289,17 @@ class RutaAvuiView(APIView):
 
         dades = ParadaRutaSerializer(parades, many=True).data
         return Response(dades, status=status.HTTP_200_OK)
+
+
+class RutaDemaView(RutaAvuiView):
+    """Parades de la ruta de demà del repartidor, amb el mateix format que la d'avui (US25).
+
+    Només és de consulta: les parades de demà no es poden completar ni marcar com a
+    fallides fins al dia de la ruta.
+    """
+
+    def data_ruta(self):
+        return timezone.localdate() + timedelta(days=1)
 
 
 class PrestecsView(generics.ListAPIView):
@@ -319,7 +338,7 @@ class CompletarParadaView(APIView):
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
             )
-        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida) as error:
+        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
@@ -352,7 +371,7 @@ class FallarParadaView(APIView):
                     {"detail": "La parada ja està fallida amb un motiu diferent."},
                     status=status.HTTP_409_CONFLICT,
                 )
-        except ParadaNoEsPotFallar as error:
+        except (ParadaNoEsPotFallar, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
