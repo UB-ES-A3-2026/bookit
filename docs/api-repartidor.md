@@ -264,6 +264,37 @@ generar una seqüència vàlida:
 }
 ```
 
+## Consultar la ruta del dia següent (US25)
+
+`GET /api/prestecs/repartidor/ruta-dema/`
+
+Serveix perquè el repartidor pugui preparar la feina de l'endemà. Funciona com
+`ruta-avui`, amb la data de demà (data local del servidor més un dia):
+
+- mateixos permisos: repartidor actiu amb el perfil validat, sense paràmetres de
+  ruta ni cos, i els paràmetres de query no permeten veure la ruta d'un altre
+  repartidor;
+- mateixa resposta: una llista plana de parades amb els camps descrits a
+  "Camps d'una parada", ordenada pel camp `ordre` amb la mateixa precedència;
+- mateixos errors: 401, 403 i el 409 de dades inconsistents;
+- si el repartidor no té ruta per a demà, o la té sense parades, retorna
+  `200 OK` i `[]`.
+
+Només hi surten les parades de demà: ni les d'avui ni les de cap altre dia.
+
+Les parades de demà només es poden consultar. Completar-les o marcar-les com a
+fallides retorna **409**, i la parada i la comanda queden com estaven:
+
+```json
+{
+  "detail": "Aquesta parada és d'una ruta d'un altre dia i encara no es pot marcar."
+}
+```
+
+L'endemà, aquestes mateixes parades surten a `ruta-avui` i ja es poden marcar.
+L'ordre pot canviar respecte del que es veia el dia abans si mentrestant s'han
+assignat o cancel·lat comandes, perquè es torna a calcular en cada consulta.
+
 # Bloc 2 — Parades de la ruta (US13)
 
 Els endpoints i els estats d'aquesta secció no existeixen a la branca actual.
