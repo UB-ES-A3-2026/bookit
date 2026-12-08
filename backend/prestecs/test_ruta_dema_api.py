@@ -159,3 +159,68 @@ class TestNoBarrejaDies:
         resposta = client_repartidor(repartidor).get(URL_RUTA_DEMA)
 
         assert [p["id"] for p in resposta.data] == [parada.pk]
+
+
+class TestPermisos:
+    def test_sense_autenticacio_retorna_401(self):
+        resposta = APIClient().get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_401_UNAUTHORIZED
+
+    @pytest.mark.parametrize("metode", ["invalid", "caducat"])
+    def test_token_invalid_o_caducat_retorna_401(self, metode):
+        if metode == "invalid":
+            autoritzacio = "Bearer token-invalid"
+        else:
+            token = AccessToken.for_user(crea_repartidor())
+            token.set_exp(lifetime=timedelta(seconds=-1))
+            autoritzacio = f"Bearer {token}"
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=autoritzacio)
+
+        resposta = client.get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_un_lector_rep_403(self):
+        resposta = client_repartidor(crea_usuari()).get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_una_biblioteca_rep_403(self):
+        resposta = client_repartidor(crea_biblioteca()).get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.parametrize(
+        "estat", [PerfilRepartidor.Estat.PENDENT, PerfilRepartidor.Estat.REBUTJAT]
+    )
+    def test_un_repartidor_no_validat_rep_403(self, estat):
+        repartidor = crea_repartidor()
+        PerfilRepartidor.objects.filter(usuari=repartidor).update(estat=estat)
+        repartidor.refresh_from_db()
+
+        resposta = client_repartidor(repartidor).get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_no_retorna_la_ruta_de_dema_d_un_altre_repartidor(self):
+        repartidor = crea_repartidor()
+        altre = crea_repartidor("altre@example.com", "87654321X")
+        crea_parada(altre, DEMA, crea_comanda(altre))
+
+        resposta = client_repartidor(repartidor).get(URL_RUTA_DEMA)
+
+        assert resposta.status_code == status.HTTP_200_OK
+        assert resposta.data == []
+
+    def test_un_parametre_repartidor_a_la_url_no_dona_la_ruta_d_un_altre(self):
+        repartidor = crea_repartidor()
+        altre = crea_repartidor("altre@example.com", "87654321X")
+        crea_parada(altre, DEMA, crea_comanda(altre))
+
+        resposta = client_repartidor(repartidor).get(
+            URL_RUTA_DEMA, {"repartidor": altre.pk}
+        )
+
+        assert resposta.data == []
