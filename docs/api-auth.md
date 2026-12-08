@@ -25,6 +25,9 @@ Peticions i respostes en JSON (`Content-Type: application/json`). Les peticions 
 | `access` | 15 minuts | Capçalera `Authorization: Bearer <access>` de les peticions autenticades. |
 | `refresh` | 1 dia | Només al cos de `POST /api/auth/refresh/`. |
 
+El registre d'usuari (`POST /api/auth/register/`) també retorna aquests dos tokens (US24, vegeu
+`docs/api-registre.md`).
+
 No hi ha rotació ni llista negra: renovar no canvia el token de refresc i, en acabar-se el dia, cal tornar a
 iniciar sessió. El frontend els desa a `sessionStorage`. Tancar sessió és una acció del frontend, que esborra els
 tokens; no hi ha cap endpoint per fer-ho.
