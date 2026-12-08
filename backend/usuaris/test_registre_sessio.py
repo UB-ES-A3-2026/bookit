@@ -86,3 +86,33 @@ class TestTokensDelRegistre:
         assert resposta.status_code == 200
         assert {"access", "refresh"} <= resposta.json().keys()
 
+
+@pytest.mark.django_db
+class TestRegistreAmbErrors:
+    @pytest.mark.parametrize(
+        "canvis",
+        [
+            {"correu": ""},
+            {"correu": "no-es-un-correu"},
+            {"num_carnet": ""},
+            {"contrasenya": "1234"},
+        ],
+        ids=["sense-correu", "correu-invalid", "sense-carnet", "contrasenya-feble"],
+    )
+    def test_dades_invalides_no_retornen_tokens(self, client, canvis):
+        resposta = registra(client, **canvis)
+
+        assert resposta.status_code == 400
+        assert "access" not in resposta.json()
+        assert "refresh" not in resposta.json()
+        assert not Usuari.objects.exists()
+
+    def test_correu_repetit_no_retorna_tokens(self, client):
+        registra(client)
+
+        resposta = registra(client, num_carnet="0000000001")
+
+        assert resposta.status_code == 400
+        assert "access" not in resposta.json()
+        assert "refresh" not in resposta.json()
+
