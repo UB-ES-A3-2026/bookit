@@ -213,3 +213,41 @@ class TestCanviDAdreca:
             41.385124,
             2.173404,
         )
+
+
+class TestOrdrePerALesExistents:
+    def executa(self):
+        sortida = StringIO()
+        call_command("geocodifica_biblioteques", "--pausa", "0", stdout=sortida)
+        return sortida.getvalue()
+
+    def test_una_biblioteca_antiga_surt_al_mapa_despres_de_l_ordre(
+        self, nominatim, monkeypatch
+    ):
+        fals = nominatim()
+        usuari_biblioteca = crea_biblioteca()
+        Biblioteca.objects.filter(usuari=usuari_biblioteca).update(
+            carrer="Carrer de Sant Pau", numero_porta="10"
+        )
+
+        sortida = self.executa()
+
+        assert fals.consultes == ["Carrer de Sant Pau 10, Catalunya, Espanya"]
+        assert "Amb coordenades: 1." in sortida
+        assert coordenades_de_la_recollida(monkeypatch, usuari_biblioteca) == (
+            41.385124,
+            2.173404,
+        )
+
+    def test_sense_xarxa_l_ordre_acaba_i_ho_diu(self, nominatim):
+        nominatim(error=URLError("sense xarxa"))
+        usuari_biblioteca = crea_biblioteca()
+        Biblioteca.objects.filter(usuari=usuari_biblioteca).update(
+            carrer="Carrer de Sant Pau", numero_porta="10"
+        )
+
+        sortida = self.executa()
+
+        assert "Biblioteques processades: 1. Amb coordenades: 0." in sortida
+        assert "No s'ha trobat l'adreça de Biblioteca Central" in sortida
+        assert perfil(usuari_biblioteca).latitud is None
