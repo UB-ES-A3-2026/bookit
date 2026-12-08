@@ -1,11 +1,12 @@
-# Contracte de l'API del repartidor (US12, US13 i US14)
+# Contracte de l'API del repartidor (US12, US13, US14 i US25)
 
-Acord entre backend i frontend sobre la ruta del dia, les parades i les
-franges horàries del repartidor.
+Acord entre backend i frontend sobre la ruta del dia, la ruta de l'endemà, les
+parades i les franges horàries del repartidor.
 
 **Estat**:
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
+- `[implementat]` la consulta de la ruta del dia següent (US25-T1);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
 - `[pendent]` la confirmació de les accions i els estats definitius de les parades.
@@ -45,6 +46,7 @@ pendent, rebutjat o desactivat, rep `403`.
 | Estat | Mètode | Ruta | Descripció | Permís |
 |---|---|---|---|---|
 | `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/` | Ruta i parades del dia del repartidor autenticat | Repartidor validat |
+| `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-dema/` | Ruta i parades de l'endemà, només per consultar | Repartidor validat |
 | `[implementat]` | `GET` | `/api/usuaris/repartidor/franges/` | Consulta les franges setmanals del repartidor | Repartidor validat |
 | `[implementat]` | `PUT` | `/api/usuaris/repartidor/franges/` | Substitueix totes les franges setmanals del repartidor | Repartidor validat |
 | `[proposat]` | `GET` | `/api/prestecs/repartidor/parades/<id>/` | Detall d'una parada pròpia | Repartidor validat |
@@ -681,7 +683,8 @@ si el Product Owner exigeix una ruta per proximitat o un altre criteri secundari
 
 La ruta sense parades, o sense ruta creada per avui, retorna `200 OK` i `[]`.
 Passa quan el repartidor no té cap comanda assignada per a avui.
-No té un missatge d'estat propi.
+No té un missatge d'estat propi. La ruta de demà (US25) fa el mateix quan no hi
+ha cap comanda assignada per a l'endemà.
 
 ## Franges
 
