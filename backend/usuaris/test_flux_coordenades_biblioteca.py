@@ -251,3 +251,50 @@ class TestOrdrePerALesExistents:
         assert "Biblioteques processades: 1. Amb coordenades: 0." in sortida
         assert "No s'ha trobat l'adreça de Biblioteca Central" in sortida
         assert perfil(usuari_biblioteca).latitud is None
+
+
+class TestAdrecaQueNoEsTroba:
+    def test_l_admin_avisa_i_esborra_les_coordenades_antigues(
+        self, admin_client, nominatim, monkeypatch
+    ):
+        nominatim(resultat=[])
+        usuari_biblioteca = crea_biblioteca()
+        Biblioteca.objects.filter(usuari=usuari_biblioteca).update(
+            carrer="Plaça de Catalunya",
+            numero_porta="1",
+            latitud=COORDENADES[0],
+            longitud=COORDENADES[1],
+        )
+        biblioteca = perfil(usuari_biblioteca)
+
+        resposta = desa_a_l_admin(admin_client, biblioteca, carrer="Carrer que no existeix")
+
+        assert any("No s'han pogut calcular les coordenades" in m for m in missatges(resposta))
+        biblioteca.refresh_from_db()
+        assert biblioteca.latitud is None
+        assert biblioteca.longitud is None
+        assert coordenades_de_la_recollida(monkeypatch, usuari_biblioteca) == (None, None)
+
+    @pytest.mark.parametrize(
+        "opcions",
+        [
+            {"cos": b"no es json"},
+            {"resultat": [{"lat": "no-es-un-numero", "lon": "2.17"}]},
+            {"error": TimeoutError()},
+        ],
+        ids=["resposta-no-json", "coordenades-invalides", "temps-esgotat"],
+    )
+    def test_una_resposta_dolenta_es_tracta_com_a_no_trobada(
+        self, admin_client, nominatim, opcions
+    ):
+        nominatim(**opcions)
+        biblioteca = perfil(crea_biblioteca())
+
+        resposta = desa_a_l_admin(
+            admin_client, biblioteca, carrer="Plaça de Catalunya", numero_porta="1"
+        )
+
+        assert resposta.status_code == 200
+        biblioteca.refresh_from_db()
+        assert biblioteca.latitud is None
+        assert any("No s'han pogut calcular les coordenades" in m for m in missatges(resposta))
