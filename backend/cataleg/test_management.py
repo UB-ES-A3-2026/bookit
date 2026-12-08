@@ -4,7 +4,7 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from cataleg.models import ExemplarBiblioteca, Llibre, Valoracio
-from usuaris.models import Usuari
+from usuaris.models import Biblioteca, Usuari
 
 
 class CarregaDadesExempleTests(TestCase):
@@ -30,3 +30,20 @@ class CarregaDadesExempleTests(TestCase):
         self.assertEqual(Llibre.objects.count(), 4)
         self.assertEqual(ExemplarBiblioteca.objects.count(), 5)
         self.assertEqual(Valoracio.objects.count(), 4)
+
+    def test_les_biblioteques_tenen_adreca_i_coordenades(self):
+        call_command("carrega_dades_exemple")
+
+        biblioteques = Biblioteca.objects.all()
+        self.assertEqual(biblioteques.count(), 2)
+        for biblioteca in biblioteques:
+            self.assertNotEqual(biblioteca.carrer, "")
+            self.assertIsNotNone(biblioteca.latitud)
+            self.assertIsNotNone(biblioteca.longitud)
+
+    def test_les_biblioteques_d_exemple_poden_iniciar_sessio(self):
+        call_command("carrega_dades_exemple")
+        call_command("carrega_dades_exemple")
+
+        for biblioteca in Biblioteca.objects.select_related("usuari"):
+            self.assertTrue(biblioteca.usuari.is_active)
