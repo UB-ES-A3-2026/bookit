@@ -115,3 +115,47 @@ class TestSenseRuta:
 
         assert resposta.status_code == status.HTTP_200_OK
         assert resposta.data == []
+
+
+class TestNoBarrejaDies:
+    def test_no_retorna_parades_d_ahir_ni_de_dema_passat(self):
+        repartidor = crea_repartidor()
+        comanda = crea_comanda(repartidor)
+        for dia in (AVUI - timedelta(days=1), DEMA + timedelta(days=1)):
+            crea_parada(repartidor, dia, comanda)
+
+        resposta = client_repartidor(repartidor).get(URL_RUTA_DEMA)
+
+        assert resposta.data == []
+
+    def test_la_ruta_d_avui_i_la_de_dema_no_es_barregen(self):
+        repartidor = crea_repartidor()
+        comanda_avui = crea_comanda(repartidor, data=AVUI)
+        comanda_dema = crea_comanda(
+            repartidor,
+            data=DEMA,
+            lector=crea_usuari("lector2@example.com"),
+            biblioteca=crea_biblioteca("biblioteca2@example.com"),
+        )
+        parada_avui = crea_parada(repartidor, AVUI, comanda_avui)
+        parada_dema = crea_parada(repartidor, DEMA, comanda_dema)
+        client = client_repartidor(repartidor)
+
+        avui = client.get(URL_RUTA_AVUI).data
+        dema = client.get(URL_RUTA_DEMA).data
+
+        assert [parada["id"] for parada in avui] == [parada_avui.pk]
+        assert [parada["id"] for parada in dema] == [parada_dema.pk]
+
+    def test_l_ultim_dia_de_l_any_retorna_la_ruta_de_l_1_de_gener(self, monkeypatch):
+        monkeypatch.setattr(
+            "prestecs.views.timezone.localdate", lambda: date(2026, 12, 31)
+        )
+        repartidor = crea_repartidor()
+        parada = crea_parada(
+            repartidor, date(2027, 1, 1), crea_comanda(repartidor, data=date(2027, 1, 1))
+        )
+
+        resposta = client_repartidor(repartidor).get(URL_RUTA_DEMA)
+
+        assert [p["id"] for p in resposta.data] == [parada.pk]
