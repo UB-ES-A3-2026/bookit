@@ -116,3 +116,37 @@ class TestRegistreAmbErrors:
         assert "access" not in resposta.json()
         assert "refresh" not in resposta.json()
 
+
+@pytest.mark.django_db
+class TestAltresRegistresSenseTokens:
+    def test_el_registre_de_repartidor_no_inicia_sessio(self, client):
+        resposta = client.post(
+            "/api/auth/register/repartidor/",
+            {
+                "nom": "Pol",
+                "cognoms": "Ferrer Soler",
+                "correu": "repartidor@example.com",
+                "dni": "12345678Z",
+                "telefon": "+34 612 345 678",
+                "vehicle": "moto",
+                "matricula": "1234 BCD",
+                "num_seguretat_social": "28/12345678/90",
+                "contrasenya": "Llibres-de-tardor-24",
+            },
+            content_type="application/json",
+        )
+
+        assert resposta.status_code == 201
+        assert "access" not in resposta.json()
+        assert "refresh" not in resposta.json()
+
+    def test_el_registre_de_biblioteca_no_inicia_sessio(self, client):
+        resposta = client.post(
+            "/api/auth/register/biblioteca/",
+            {"nom": "Biblioteca Central", "correu": "biblioteca@example.com"},
+            content_type="application/json",
+        )
+
+        assert resposta.status_code == 201
+        assert "access" not in resposta.json()
+        assert "refresh" not in resposta.json()
