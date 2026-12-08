@@ -80,6 +80,9 @@ docker compose ps                  # els tres serveis han de sortir "healthy"
 - Per carregar el catàleg de demostració (biblioteques, llibres, exemplars i valoracions), executeu:
   `docker compose exec backend python manage.py carrega_dades_exemple`.
   L'ordre és idempotent i es pot repetir sense duplicar dades.
+- Les biblioteques que tenen adreça però no coordenades (per exemple, les creades abans de la US28) es
+  poden geocodificar amb `docker compose exec backend python manage.py geocodifica_biblioteques`.
+  Amb `--totes` es recalculen també les que ja en tenen.
 
 ## Tests del frontend
 
