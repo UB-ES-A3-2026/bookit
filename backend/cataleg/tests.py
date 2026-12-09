@@ -212,18 +212,73 @@ class CercaLlibresTests(TestCase):
         self.assertEqual(resposta.data["count"], 0)
         self.assertEqual(resposta.data["results"], [])
 
-    def test_cerca_sense_q_no_retorna_tot_el_cataleg(self):
+    def test_llista_sense_q_retorna_tots_els_camps(self):
+        ExemplarBiblioteca.objects.create(
+        llibre=self.llibre,
+        biblioteca=self.biblioteca,
+        quantitat=2,
+    )
+
         resposta = self.client.get("/api/cataleg/llibres/")
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.data["count"], 0)
-        self.assertEqual(resposta.data["results"], [])
+        self.assertEqual(resposta.data["count"], 1)
+        resultat = resposta.data["results"][0]
+        self.assertEqual(resultat["titol"], "La plaça del Diamant")
+        self.assertEqual(resultat["autor"], "Mercè Rodoreda")
+        self.assertEqual(resultat["portada"], "https://example.com/portada.jpg")
+        self.assertTrue(resultat["disponible"])
+        self.assertEqual(resultat["mitjana_valoracions"], 4.0)
+        self.assertEqual(resultat["nombre_valoracions"], 1)
 
-    def test_cerca_amb_espais_no_retorna_resultats(self):
-        resposta = self.client.get(
+    def test_llista_sense_q_es_publica(self):
+        resposta = self.client.get("/api/cataleg/llibres/")
+
+        self.assertEqual(resposta.status_code, 200)
+
+    def test_llista_amb_q_buit_o_espais_retorna_tots(self):
+        for cerca in ("", "   "):
+            resposta = self.client.get(
+                "/api/cataleg/llibres/",
+                {"q": cerca},
+            )
+
+            self.assertEqual(resposta.status_code, 200)
+            self.assertEqual(resposta.data["count"], 1)
+            self.assertEqual(resposta.data["results"][0]["id"], self.llibre.id)
+
+    def test_llista_pagina_i_page_size(self):
+        titols = ("A llibre", "B llibre", "C llibre", "D llibre")
+        for index, titol in enumerate(titols):
+            Llibre.objects.create(
+                titol=titol,
+                autor="Autor de prova",
+                isbn=f"9780000000{index:03d}",
+            )
+
+        primera_pagina = self.client.get(
             "/api/cataleg/llibres/",
-            {"q": "   "},
+            {"page": 1, "page_size": 2},
         )
+        segona_pagina = self.client.get(
+            "/api/cataleg/llibres/",
+            {"page": 2, "page_size": 2},
+        )
+
+        self.assertEqual(primera_pagina.data["count"], 5)
+        self.assertEqual(
+            [llibre["titol"] for llibre in primera_pagina.data["results"]],
+            ["A llibre", "B llibre"],
+        )
+        self.assertEqual(
+            [llibre["titol"] for llibre in segona_pagina.data["results"]],
+            ["C llibre", "D llibre"],
+        )
+
+    def test_cataleg_buit_retorna_resultats_buits(self):
+        Llibre.objects.all().delete()
+
+        resposta = self.client.get("/api/cataleg/llibres/")
 
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.data["count"], 0)
