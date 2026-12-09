@@ -339,3 +339,157 @@ class CercaLlibresTests(TestCase):
             primera_pagina.data["results"][0]["id"],
             segona_pagina.data["results"][0]["id"],
         )
+
+    def test_llista_paginada_comprova_metadades_repeticions_i_pagina_invalida(self):
+        for index in range(4):
+            Llibre.objects.create(
+                titol=f"Llibre de prova {index:02d}",
+                autor="Autor de prova",
+                isbn=f"97800000001{index:02d}",
+            )
+
+        primera = self.client.get(
+            "/api/cataleg/llibres/",
+            {"page": 1, "page_size": 2},
+        )
+        segona = self.client.get(
+            "/api/cataleg/llibres/",
+            {"page": 2, "page_size": 2},
+        )
+        fora_de_rang = self.client.get(
+            "/api/cataleg/llibres/",
+            {"page": 4, "page_size": 2},
+        )
+
+        self.assertEqual(primera.status_code, 200)
+        self.assertEqual(primera.data["count"], 5)
+        self.assertEqual(len(primera.data["results"]), 2)
+        self.assertIsNone(primera.data["previous"])
+        self.assertIsNotNone(primera.data["next"])
+        self.assertIn("page=2", primera.data["next"])
+
+        self.assertEqual(segona.status_code, 200)
+        self.assertEqual(segona.data["count"], 5)
+        self.assertEqual(len(segona.data["results"]), 2)
+        self.assertIsNotNone(segona.data["previous"])
+        self.assertNotIn("page=", segona.data["previous"])
+        self.assertIn("page_size=2", segona.data["previous"])
+        self.assertIsNotNone(segona.data["next"])
+        self.assertTrue(
+            {
+                llibre["id"] for llibre in primera.data["results"]
+            }.isdisjoint(
+                llibre["id"] for llibre in segona.data["results"]
+            )
+        )
+
+        self.assertEqual(fora_de_rang.status_code, 404)
+
+    def test_llista_sense_q_ordena_per_titol_i_id(self):
+        primer_titol = Llibre.objects.create(
+            titol="A llibre",
+            autor="Autor de prova",
+            isbn="9780000000010",
+        )
+        titol_empat_1 = Llibre.objects.create(
+            titol="La plaça del Diamant",
+            autor="Un altre autor",
+            isbn="9780000000011",
+        )
+        titol_empat_2 = Llibre.objects.create(
+            titol="La plaça del Diamant",
+            autor="Un altre autor",
+            isbn="9780000000012",
+        )
+        ultim_titol = Llibre.objects.create(
+            titol="Z llibre",
+            autor="Autor de prova",
+            isbn="9780000000013",
+        )
+
+        resposta = self.client.get("/api/cataleg/llibres/")
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            [
+                (llibre["titol"], llibre["id"])
+                for llibre in resposta.data["results"]
+            ],
+            [
+                ("A llibre", primer_titol.id),
+                ("La plaça del Diamant", self.llibre.id),
+                ("La plaça del Diamant", titol_empat_1.id),
+                ("La plaça del Diamant", titol_empat_2.id),
+                ("Z llibre", ultim_titol.id),
+            ],
+        )
+
+    def test_llista_sense_q_inclou_llibres_sense_estoc_i_tots_els_camps(self):
+        ExemplarBiblioteca.objects.create(
+            llibre=self.llibre,
+            biblioteca=self.biblioteca,
+            quantitat=3,
+        )
+        llibre_zero = Llibre.objects.create(
+            titol="Llibre amb quantitat zero",
+            autor="Autor zero",
+            isbn="9780000000021",
+            portada="https://example.com/portada-zero.jpg",
+        )
+        ExemplarBiblioteca.objects.create(
+            llibre=llibre_zero,
+            biblioteca=self.biblioteca,
+            quantitat=0,
+        )
+        Valoracio.objects.create(
+            llibre=llibre_zero,
+            usuari=self.usuari,
+            puntuacio=2,
+        )
+        llibre_sense_exemplars = Llibre.objects.create(
+            titol="Llibre sense exemplars",
+            autor="Autor sense exemplars",
+            isbn="9780000000022",
+            portada="https://example.com/portada-sense-exemplars.jpg",
+        )
+
+        resposta = self.client.get("/api/cataleg/llibres/")
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.data["count"], 3)
+        resultats = {
+            llibre["id"]: llibre
+            for llibre in resposta.data["results"]
+        }
+        esperats = {
+            self.llibre.id: {
+                "titol": "La plaça del Diamant",
+                "autor": "Mercè Rodoreda",
+                "portada": "https://example.com/portada.jpg",
+                "disponible": True,
+                "mitjana_valoracions": 4.0,
+                "nombre_valoracions": 1,
+            },
+            llibre_zero.id: {
+                "titol": "Llibre amb quantitat zero",
+                "autor": "Autor zero",
+                "portada": "https://example.com/portada-zero.jpg",
+                "disponible": False,
+                "mitjana_valoracions": 2.0,
+                "nombre_valoracions": 1,
+            },
+            llibre_sense_exemplars.id: {
+                "titol": "Llibre sense exemplars",
+                "autor": "Autor sense exemplars",
+                "portada": "https://example.com/portada-sense-exemplars.jpg",
+                "disponible": False,
+                "mitjana_valoracions": None,
+                "nombre_valoracions": 0,
+            },
+        }
+
+        self.assertEqual(set(resultats), set(esperats))
+        for llibre_id, camps in esperats.items():
+            for camp, valor in camps.items():
+                with self.subTest(llibre_id=llibre_id, camp=camp):
+                    self.assertEqual(resultats[llibre_id][camp], valor)
