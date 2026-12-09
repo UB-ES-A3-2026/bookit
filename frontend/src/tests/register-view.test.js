@@ -1,4 +1,5 @@
 import { createApp, nextTick } from "vue";
+import { createPinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import RegisterView from "../views/RegisterView.vue";
@@ -33,6 +34,7 @@ function renderitza() {
   const element = document.createElement("div");
   document.body.appendChild(element);
   app = createApp(RegisterView);
+  app.use(createPinia());
   app.mount(element);
   return element;
 }
