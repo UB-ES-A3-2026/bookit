@@ -3,6 +3,7 @@ import axios from "axios";
 
 import { computed, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useSessioStore } from "../stores/sessio.js";
 import bibliotecaImage from "../assets/biblioteca.jpg";
 import {
   esCorreuValid,
@@ -14,6 +15,7 @@ import {
 
 const router = useRouter();
 const route = useRoute();
+const sessio = useSessioStore();
 // Adreça del backend. Amb Docker la defineix el docker-compose.yml; amb
 // `npm run dev` es pot canviar en un fitxer frontend/.env.local.
 const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -172,10 +174,10 @@ function tornaInici() {
   router.push({ name: "home" });
 }
 
-// Registre correcte: sense tokens ni inici de sessió automàtic. El lector
-// torna a l'inici. El repartidor va a la pantalla de confirmació, perquè el
-// seu compte queda pendent de validació.
-function registreCorrecte() {
+// El lector inicia sessió amb els tokens i el perfil retornats pel registre.
+// El repartidor va a la pantalla de confirmació perquè el seu compte queda
+// pendent de validació.
+function registreCorrecte(dadesResposta) {
   if (tipusCompte.value === "repartidor") {
     router.push({
       name: "registre-confirmacio",
@@ -183,6 +185,18 @@ function registreCorrecte() {
     });
     return;
   }
+
+  const { access, refresh, ...usuari } = dadesResposta ?? {};
+  if (!access || !refresh || usuari.rol !== "usuari") {
+    throw new Error("La resposta del registre no conté la sessió esperada.");
+  }
+
+  sessio.iniciarSessio({
+    accessToken: access,
+    refreshToken: refresh,
+    usuari,
+    rol: usuari.rol,
+  });
 
   router.push({ name: "home" });
 }
@@ -313,8 +327,8 @@ async function enviaRegistre(url, dades, mapatgeCamps, errorsFormulari) {
   enviant.value = true;
 
   try {
-    await axios.post(url, dades);
-    registreCorrecte();
+    const resposta = await axios.post(url, dades);
+    registreCorrecte(resposta.data);
   } catch (error) {
     if (error.response?.status === 400 && error.response.data) {
       assignaErrorsBackend(error.response.data, mapatgeCamps, errorsFormulari);

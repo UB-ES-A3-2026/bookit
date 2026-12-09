@@ -212,7 +212,7 @@ Amb aquest abast, la T11 (component d'avís) passa a la US1 com a US1-T18, la T1
 
 ### US1 — Registre d'usuari
 
-El contracte de l'endpoint de registre és a `docs/api-registre.md`. La T5 (tokens JWT al registre) s'ha eliminat: el criteri només demana redirigir a la pàgina principal, i el JWT arribarà amb la US d'inici de sessió.
+El contracte de l'endpoint de registre és a `docs/api-registre.md`. La US24 actualitza el flux: després d'un registre correcte, el frontend desa els tokens i el perfil retornats per l'API i inicia la sessió automàticament.
 
 | ID | Tasca | Rol | Depèn de | Delegació | Estat |
 |---|---|---|---|---|---|
