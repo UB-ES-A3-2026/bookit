@@ -1,11 +1,12 @@
-# Contracte de l'API del repartidor (US12, US13 i US14)
+# Contracte de l'API del repartidor (US12, US13, US14 i US25)
 
-Acord entre backend i frontend sobre la ruta del dia, les parades i les
-franges horàries del repartidor.
+Acord entre backend i frontend sobre la ruta del dia, la ruta de l'endemà, les
+parades i les franges horàries del repartidor.
 
 **Estat**:
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
+- `[implementat]` la consulta de la ruta del dia següent (US25-T1);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
 - `[pendent]` la confirmació de les accions i els estats definitius de les parades.
@@ -45,6 +46,7 @@ pendent, rebutjat o desactivat, rep `403`.
 | Estat | Mètode | Ruta | Descripció | Permís |
 |---|---|---|---|---|
 | `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/` | Ruta i parades del dia del repartidor autenticat | Repartidor validat |
+| `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-dema/` | Ruta i parades de l'endemà, només per consultar | Repartidor validat |
 | `[implementat]` | `GET` | `/api/usuaris/repartidor/franges/` | Consulta les franges setmanals del repartidor | Repartidor validat |
 | `[implementat]` | `PUT` | `/api/usuaris/repartidor/franges/` | Substitueix totes les franges setmanals del repartidor | Repartidor validat |
 | `[proposat]` | `GET` | `/api/prestecs/repartidor/parades/<id>/` | Detall d'una parada pròpia | Repartidor validat |
@@ -263,6 +265,37 @@ generar una seqüència vàlida:
   "detail": "La ruta conté dades inconsistents."
 }
 ```
+
+## Consultar la ruta del dia següent (US25)
+
+`GET /api/prestecs/repartidor/ruta-dema/`
+
+Serveix perquè el repartidor pugui preparar la feina de l'endemà. Funciona com
+`ruta-avui`, amb la data de demà (data local del servidor més un dia):
+
+- mateixos permisos: repartidor actiu amb el perfil validat, sense paràmetres de
+  ruta ni cos, i els paràmetres de query no permeten veure la ruta d'un altre
+  repartidor;
+- mateixa resposta: una llista plana de parades amb els camps descrits a
+  "Camps d'una parada", ordenada pel camp `ordre` amb la mateixa precedència;
+- mateixos errors: 401, 403 i el 409 de dades inconsistents;
+- si el repartidor no té ruta per a demà, o la té sense parades, retorna
+  `200 OK` i `[]`.
+
+Només hi surten les parades de demà: ni les d'avui ni les de cap altre dia.
+
+Les parades de demà només es poden consultar. Completar-les o marcar-les com a
+fallides retorna **409**, i la parada i la comanda queden com estaven:
+
+```json
+{
+  "detail": "Aquesta parada és d'una ruta d'un altre dia i encara no es pot marcar."
+}
+```
+
+L'endemà, aquestes mateixes parades surten a `ruta-avui` i ja es poden marcar.
+L'ordre pot canviar respecte del que es veia el dia abans si mentrestant s'han
+assignat o cancel·lat comandes, perquè es torna a calcular en cada consulta.
 
 # Bloc 2 — Parades de la ruta (US13)
 
@@ -650,7 +683,8 @@ si el Product Owner exigeix una ruta per proximitat o un altre criteri secundari
 
 La ruta sense parades, o sense ruta creada per avui, retorna `200 OK` i `[]`.
 Passa quan el repartidor no té cap comanda assignada per a avui.
-No té un missatge d'estat propi.
+No té un missatge d'estat propi. La ruta de demà (US25) fa el mateix quan no hi
+ha cap comanda assignada per a l'endemà.
 
 ## Franges
 
