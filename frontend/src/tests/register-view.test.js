@@ -3,6 +3,9 @@ import { createPinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import RegisterView from "../views/RegisterView.vue";
+import { useSessioStore } from "../stores/sessio.js";
+
+const push = vi.fn();
 
 vi.mock("axios", () => ({
   default: {
@@ -15,7 +18,7 @@ vi.mock("vue-router", () => ({
     query: {},
   }),
   useRouter: () => ({
-    push: vi.fn(),
+    push,
   }),
 }));
 
@@ -82,6 +85,66 @@ afterEach(() => {
 });
 
 describe("formulari de registre", () => {
+  it("desa la sessió després del registre correcte", async () => {
+    const usuari = {
+      id: 1,
+      nom: "Anna Puig",
+      correu: "anna@example.com",
+      adreca: "C/ Major 1, Barcelona",
+      num_carnet: "1234567890",
+      rol: "usuari",
+    };
+    axios.post.mockResolvedValue({
+      data: {
+        access: "access-token",
+        refresh: "refresh-token",
+        ...usuari,
+      },
+    });
+    const element = renderitza();
+    ompleFormulari(element);
+
+    element.querySelector("form").dispatchEvent(new Event("submit"));
+    await nextTick();
+    await nextTick();
+
+    const sessio = useSessioStore();
+    expect(sessio.autenticat).toBe(true);
+    expect(sessio.accessToken).toBe("access-token");
+    expect(sessio.refreshToken).toBe("refresh-token");
+    expect(sessio.usuari).toEqual(usuari);
+    expect(sessio.rol).toBe("usuari");
+    expect(JSON.parse(sessionStorage.getItem("bookit.sessio"))).toEqual({
+      accessToken: "access-token",
+      refreshToken: "refresh-token",
+      usuari,
+      rol: "usuari",
+    });
+    expect(push).toHaveBeenCalledWith({ name: "home" });
+  });
+
+  it("no desa cap sessió si el registre falla", async () => {
+    axios.post.mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          correu: ["Aquest correu ja està registrat."],
+        },
+      },
+    });
+    const element = renderitza();
+    ompleFormulari(element);
+
+    element.querySelector("form").dispatchEvent(new Event("submit"));
+    await nextTick();
+    await nextTick();
+
+    expect(useSessioStore().autenticat).toBe(false);
+    expect(sessionStorage.getItem("bookit.sessio")).toBeNull();
+    expect(element.textContent).toContain("Aquest correu ja està registrat.");
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("mostra els errors dels camps obligatoris i no envia el formulari", async () => {
     const element = renderitza();
 
