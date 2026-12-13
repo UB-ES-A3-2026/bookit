@@ -27,6 +27,11 @@ NOTIFICACIONS = {
 # Mentre la comanda no tingui repartidor assignat (US12), no en podem dir el nom.
 EN_CAMI_SENSE_REPARTIDOR = "El repartidor ja porta la teva comanda. Està en camí!"
 
+NOTIFICACIONS_RECOLLIDA = {
+    Estat.PREPARADA: "La teva comanda ja està llesta per recollir a {biblioteca}.",
+    Estat.LLIURADA: "Has recollit la teva comanda a {biblioteca}. Gaudeix del teu llibre!",
+}
+
 
 class TransicioNoPermesa(Exception):
     """La comanda no pot passar de l'estat actual al que es demana."""
@@ -125,8 +130,17 @@ def desa_coordenades_lliurament(comanda):
     return coordenades is not None
 
 
-def text_notificacio(estat, repartidor=None):
+def text_notificacio(estat, repartidor=None, comanda=None):
     """Text de la notificació d'una comanda que passa a `estat`."""
+    if (
+        comanda is not None
+        and comanda.tipus_lliurament == Comanda.TipusLliurament.RECOLLIDA
+        and estat in NOTIFICACIONS_RECOLLIDA
+    ):
+        perfil_biblioteca = getattr(comanda.biblioteca, "biblioteca", None)
+        nom_biblioteca = getattr(perfil_biblioteca, "nom", None) or "la biblioteca"
+        return NOTIFICACIONS_RECOLLIDA[estat].format(biblioteca=nom_biblioteca)
+
     if estat == Estat.EN_CAMI:
         if repartidor is None:
             return EN_CAMI_SENSE_REPARTIDOR
@@ -139,7 +153,7 @@ def notifica(comanda, repartidor=None):
     return Notificacio.objects.create(
         usuari_id=comanda.usuari_id,
         comanda=comanda,
-        text=text_notificacio(comanda.estat, repartidor),
+        text=text_notificacio(comanda.estat, repartidor, comanda=comanda),
     )
 
 
@@ -401,3 +415,5 @@ def torna_a_planificar(comanda, parada_fallida):
         ]
     )
     assigna_comanda(comanda)
+
+
