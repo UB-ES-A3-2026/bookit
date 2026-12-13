@@ -25,8 +25,16 @@ from usuaris.serializers import (
     RepartidorRegistreSerializer,
     UsuariActualSerializer,
     UsuariRegistreSerializer,
+    ContrasenyaOblidadaSerializer,
+    enviar_correu_canvi_contrasenya,
     enviar_correu_verificacio,
     missatges_contrasenya,
+)
+
+
+MISSATGE_CONTRASENYA_OBLIDADA = (
+    "Si el compte existeix i està actiu, rebràs un correu "
+    "amb les instruccions per canviar la contrasenya."
 )
 
 
@@ -256,5 +264,28 @@ class AdrecaPredeterminadaView(generics.GenericAPIView):
 
         return Response(
             AdrecaSerializer(adreca).data,
+            status=HTTP_200_OK,
+        )
+
+
+class ContrasenyaOblidadaView(generics.GenericAPIView):
+    serializer_class = ContrasenyaOblidadaSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        usuari = Usuari.objects.filter(
+            email__iexact=serializer.validated_data["correu"],
+            is_active=True,
+        ).first()
+
+        if usuari is not None:
+            enviar_correu_canvi_contrasenya(usuari)
+
+        return Response(
+            {"detail": MISSATGE_CONTRASENYA_OBLIDADA},
             status=HTTP_200_OK,
         )
