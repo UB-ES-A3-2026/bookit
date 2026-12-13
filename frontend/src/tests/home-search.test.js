@@ -3,6 +3,11 @@ import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import HomeView from "../views/HomeView.vue";
 
+// La pantalla d'inici carrega el catàleg en muntar-se (US22): aquí no cal cap petició real.
+vi.mock("../services/cataleg.js", () => ({
+  llistaLlibresInici: vi.fn().mockResolvedValue({ count: 0, next: null, previous: null, results: [] }),
+}));
+
 const push = vi.fn();
 
 vi.mock("vue-router", () => ({
