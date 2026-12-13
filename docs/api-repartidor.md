@@ -657,3 +657,51 @@ No té un missatge d'estat propi.
 Les franges són setmanals i no tenen camps de capacitat o disponibilitat
 concreta. La durada de cada lliurament és configurada per
 `DURADA_LLIURAMENT_MINUTS`.
+
+## Servei de càlcul de rutes (US23-T1)
+
+**Proposta pendent de ratificació de l'equip i del Product Owner.** El servei
+recomanat per a la primera versió és l'API allotjada d'OpenRouteService (ORS).
+La decisió assumeix el volum inicial reduït del projecte; les quotes i
+condicions s'han de tornar a comprovar abans de desplegar.
+
+| Servei | Clau i límits públics | Perfils i adequació |
+|---|---|---|
+| OpenRouteService allotjat | Requereix clau. Pla Standard gratuït: 2.000 peticions de Directions al dia i 40 per minut; màxim 50 punts per ruta. | Inclou `cycling-regular` i `driving-car`, que cobreixen bici i cotxe. No ofereix perfil específic de moto. |
+| Servidor públic OSRM de FOSSGIS | No requereix clau. Màxim una petició per segon; ús raonable, sense garanties d'uptime, latència ni actualització de dades, i amb accés revocable. | Perfils públics de cotxe, bicicleta i a peu; no hi ha perfil específic de moto. És útil per provar, no com a dependència de producció. |
+| GraphHopper Directions API | Requereix clau. Pla gratuït: 500 crèdits al dia i fins a 5 ubicacions per petició; ús no comercial i sense garanties del pla gratuït. | Té perfils com `car` i `bike`, però el límit de punts és més restrictiu per a una ruta amb moltes parades. |
+
+ORS és el millor equilibri per a l'MVP: és un servei gestionat, retorna una
+geometria de ruta i les seves dades de distància i durada es poden representar
+sobre el mapa Leaflet existent sense canviar la capa base de l'ICGC. El límit
+de 50 punts és suficient per a una ruta inicial i evita el límit de cinc
+ubicacions del pla gratuït de GraphHopper. Les quotes diàries no són
+directament comparables perquè GraphHopper les expressa en crèdits, no en
+peticions. En canvi, fer servir el servidor demo d'OSRM en producció
+introduiria una dependència sense garanties; allotjar OSRM propi evitaria
+aquesta limitació però afegiria manteniment de dades i infraestructura que ara
+no tenim.
+
+Perfils proposats per a T2:
+
+- `bici` → `cycling-regular`;
+- `cotxe` → `driving-car`;
+- `moto` → pendent de decisió del Product Owner: ORS no té perfil de moto. No
+  s'ha de presentar `driving-car` com una ruta de moto equivalent sense acord.
+
+La clau es llegeix només al backend des de `OPENROUTESERVICE_API_KEY` (a
+`.env` en local i com a secret del Render Web Service en desplegament). No
+s'ha d'enviar al navegador ni posar en una variable `VITE_`. Si l'API no
+respon o supera la quota, T2 ha de mantenir les parades i mostrar l'avís
+previst a la US23, sense fallar la consulta de la ruta.
+
+Fonts oficials consultades el 13/12/2026:
+
+- [Quotes del pla HeiGIT](https://account.heigit.org/info/plans) i
+  [restriccions de l'API allotjada ORS](https://openrouteservice.org/restrictions/).
+- [Directions API d'ORS](https://giscience.github.io/openrouteservice/v9.10.0/api-reference/endpoints/directions/) i
+  [perfils de routing d'ORS](https://giscience.github.io/openrouteservice/v9.10.0/run-instance/configuration/engine/profiles).
+- [Servidor demo OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) i
+  [política d'ús](https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy).
+- [Preus de GraphHopper](https://www.graphhopper.com/pricing/) i
+  [documentació de Directions API](https://docs.graphhopper.com/openapi/routing).
