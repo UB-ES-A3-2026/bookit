@@ -1,30 +1,30 @@
 # Contracte de l'API de cerca del catàleg
 
-Contracte entre el backend i el frontend per a la cerca pública de llibres
-(US4-T3 i US4-T6).
+Contracte entre el backend i el frontend per a la cerca pública de llibres i el catàleg de la pantalla d'inici (US4-T3, US4-T6 i US22-T3).
 
-## Cercar llibres
+## Llistar o cercar llibres
 
-`GET /api/cataleg/llibres/?q=<text>&page=<número>`
+`GET /api/cataleg/llibres/`
 
-L'endpoint és públic i no requereix autenticació.
+L'endpoint és públic (`AllowAny`) i no requereix autenticació.
 
 ### Paràmetres
 
 | Paràmetre | Obligatori | Descripció |
-|---|---:|---|
-| `q` | Sí | Text de cerca. Es compara sense distingir majúscules amb el títol, l'autor o l'ISBN. Els espais inicials i finals s'ignoren. |
-| `page` | No | Número de pàgina, començant per `1`. Cada pàgina conté 10 resultats. |
+|---        |---         |---         |
+| `q`       | No         | Text de cerca. Si s'omet, és buit o només conté espais, retorna el catàleg complet. Si té contingut, cerca sense distingir majúscules al títol, l'autor o l'ISBN. S'ignoren els espais inicials i finals. |
 
-Si `q` falta o només conté espais, la resposta és correcta però no conté
-resultats.
+| `page`    | No          | Número de pàgina, començant per `1`. |
 
-La cerca no modifica les dades i retorna els resultats ordenats pel títol i,
-en cas d'empat, per l'identificador del llibre.
+| `page_size` | No | Resultats per pàgina. Per defecte són `10`; el màxim és `100`. Els valors superiors queden limitats a `100`. |
+
+La llista i els resultats de cerca s'ordenen pel títol i, en cas d'empat, per l'identificador del llibre.
 
 ### Resposta amb resultats
 
 **HTTP 200**
+
+La resposta és paginada i té els camps `count`, `next`, `previous` i `results`. Cada element de `results` conté les dades del llibre.
 
 ```json
 {
@@ -55,7 +55,7 @@ en cas d'empat, per l'identificador del llibre.
 | `autor` | text | Autor o autors del llibre. |
 | `isbn` | text | ISBN del llibre. |
 | `portada` | text | URL de la portada; és una cadena buida si no n'hi ha. |
-| `disponible` | booleà | `true` si alguna biblioteca té almenys un exemplar disponible; `false` altrament. |
+| `disponible` | booleà | `true` si hi ha algun exemplar amb quantitat superior a zero; `false` altrament. |
 | `mitjana_valoracions` | decimal o `null` | Mitjana de les puntuacions, de `1` a `5`; `null` si el llibre no té valoracions. |
 | `nombre_valoracions` | enter | Nombre de valoracions del llibre. |
 
@@ -72,12 +72,13 @@ Quan hi ha més d'una pàgina:
 }
 ```
 
-`next` i `previous` són URLs absolutes o `null`. El frontend pot demanar la
-pàgina següent utilitzant la URL retornada o el paràmetre `page`.
+`next` i `previous` són URLs absolutes o `null`. El frontend pot demanar la pàgina següent utilitzant la URL retornada o el paràmetre `page`.
 
 ### Sense resultats
 
 **HTTP 200**
+
+Si el catàleg és buit o la cerca no troba cap llibre:
 
 ```json
 {
@@ -88,11 +89,20 @@ pàgina següent utilitzant la URL retornada o el paràmetre `page`.
 }
 ```
 
-El frontend mostra el missatge següent quan `results` és buit:
+El frontend mostra el missatge següent quan una cerca retorna `results` buit:
 
 > No s'ha trobat el llibre cercat, assegura't que l'informació introduïda sigui correcta
+
+### Errors
+
+**HTTP 404 Not Found** si `page` no és vàlid o demana una pàgina fora de rang. Per exemple:
+
+```json
+{
+  "detail": "Invalid page."
+}
+```
 
 ## Biblioteques amb estoc i llista d'espera
 
 Vegeu el contracte de la US5 a [api-us5.md](./api-us5.md).
-
