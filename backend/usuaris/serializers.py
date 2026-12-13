@@ -727,3 +727,19 @@ def enviar_correu_canvi_contrasenya(usuari):
         settings.DEFAULT_FROM_EMAIL,
         [usuari.email],
     )
+
+class RestablirContrasenyaSerializer(serializers.Serializer):
+    contrasenya = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages=ERRORS_OBLIGATORI,
+    )
+
+    def validate_contrasenya(self, value):
+        try:
+            validate_password(value, user=self.context["usuari"])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                missatges_contrasenya(error)
+            ) from error
+        return value

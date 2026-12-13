@@ -15,6 +15,7 @@ from usuaris.views import (
     UsuariActualView,
     VerificacioBibliotecaView,
     ContrasenyaOblidadaView,
+    RestablirContrasenyaView,
 )
 
 app_name = "auth"
@@ -40,6 +41,11 @@ urlpatterns = [
         "contrasenya/oblidada/",
         ContrasenyaOblidadaView.as_view(),
         name="contrasenya-oblidada",
+    ),
+    path(
+        "contrasenya/restablir/<uidb64>/<token>/",
+        RestablirContrasenyaView.as_view(),
+        name="contrasenya-restablir",
     ),
     # Les vistes de simplejwt són públiques i no autentiquen la petició: un token
     # caducat a la capçalera no impedeix iniciar sessió ni renovar l'accés.
