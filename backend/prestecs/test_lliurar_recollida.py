@@ -9,7 +9,7 @@ import threading
 import pytest
 from django.db import connection
 from rest_framework.test import APIClient
-
+#from backend.prestecs.test_canvis_estat import comanda
 from cataleg.models import ExemplarBiblioteca, Llibre
 from prestecs.models import Comanda, LiniaComanda, Prestec
 from prestecs.serveis import TransicioNoPermesa, canvia_estat, text_notificacio
@@ -102,7 +102,7 @@ def test_l_usuari_rep_l_avis_de_lliurament(biblioteca, nova_comanda, lector):
 
     notificacio = comanda.notificacions.get()
     assert notificacio.usuari == lector
-    assert notificacio.text == text_notificacio(Estat.LLIURADA)
+    assert notificacio.text == text_notificacio(Estat.LLIURADA, comanda=comanda)
 
 
 @pytest.mark.django_db
@@ -257,7 +257,11 @@ def test_el_recorregut_complet_d_una_comanda_de_recollida(biblioteca, lector, ll
         format="json",
     )
     id_comanda = confirmada.json()["id"]
-    assert client_biblioteca.post(f"/api/prestecs/biblioteca/comandes/{id_comanda}/preparada/").status_code == 200
+    comanda = Comanda.objects.get(pk=id_comanda)
+
+    assert client_biblioteca.post(
+        f"/api/prestecs/biblioteca/comandes/{id_comanda}/preparada/"
+    ).status_code == 200
     assert client_lector.get("/api/prestecs/prestecs/").json() == []
 
     assert client_biblioteca.post(url(id_comanda)).status_code == 200
@@ -265,7 +269,9 @@ def test_el_recorregut_complet_d_una_comanda_de_recollida(biblioteca, lector, ll
     assert client_lector.get("/api/prestecs/comandes/").json()[0]["estat"] == "lliurada"
     prestecs = client_lector.get("/api/prestecs/prestecs/").json()
     assert [prestec["llibre"]["titol"] for prestec in prestecs] == ["Solitud"]
-    assert client_lector.get("/api/prestecs/notificacions/").json()[0]["text"] == text_notificacio(Estat.LLIURADA)
+    assert client_lector.get("/api/prestecs/notificacions/").json()[0]["text"] == (
+        text_notificacio(Estat.LLIURADA, comanda=comanda)
+    )
 
 
 @pytest.mark.django_db(transaction=True)

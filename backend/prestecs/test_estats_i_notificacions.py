@@ -184,3 +184,38 @@ def test_dos_canvis_d_estat_alhora_nomes_en_deixen_passar_un():
     assert comanda.estat == guanyador
     assert comanda.canvis_estat.count() == 1
     assert Notificacio.objects.filter(comanda=comanda).count() == 1
+
+
+@pytest.mark.django_db
+def test_comanda_a_domicili_conserva_els_textos_actuals(comanda):
+    canvia_estat(comanda, Estat.PREPARADA)
+    canvia_estat(comanda, Estat.EN_CAMI)
+    canvia_estat(comanda, Estat.LLIURADA)
+
+    textos = list(
+        comanda.notificacions.order_by("creada", "id").values_list("text", flat=True)
+    )
+    assert textos[-3:] == [
+        "La teva comanda ja està preparada i aviat sortirà cap a casa teva",
+        "El repartidor ja porta la teva comanda. Està en camí!",
+        "La teva comanda s'ha lliurat correctament. Gaudeix del teu llibre!",
+    ]
+
+
+@pytest.mark.django_db
+def test_recollida_sense_perfil_biblioteca_usa_un_nom_segur(lector):
+    biblioteca = crea_usuari(
+        "sense-perfil@example.com",
+        rol=Usuari.Role.BIBLIOTECA,
+    )
+    comanda = Comanda.objects.create(
+        usuari=lector,
+        biblioteca=biblioteca,
+        tipus_lliurament=Comanda.TipusLliurament.RECOLLIDA,
+    )
+
+    canvia_estat(comanda, Estat.PREPARADA)
+
+    assert comanda.notificacions.get().text == (
+        "La teva comanda ja està llesta per recollir a la biblioteca."
+    )
