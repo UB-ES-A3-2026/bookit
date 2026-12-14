@@ -138,7 +138,7 @@ def text_notificacio(estat, repartidor=None, comanda=None):
         and estat in NOTIFICACIONS_RECOLLIDA
     ):
         perfil_biblioteca = getattr(comanda.biblioteca, "biblioteca", None)
-        nom_biblioteca = getattr(perfil_biblioteca, "nom", None) or "la biblioteca"
+        nom_biblioteca = getattr(perfil_biblioteca, "nom", None) or getattr(comanda.biblioteca, "name", None)or "la biblioteca"
         return NOTIFICACIONS_RECOLLIDA[estat].format(biblioteca=nom_biblioteca)
 
     if estat == Estat.EN_CAMI:

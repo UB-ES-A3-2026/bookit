@@ -311,3 +311,40 @@ def test_lliurar_i_cancellar_alhora_nomes_en_deixa_passar_un():
     assert "rebutjat" in resultats
     assert comanda.estat == guanyador
     assert comanda.canvis_estat.count() == 1
+
+
+@pytest.mark.django_db
+def test_flux_complet_de_recollida_desa_els_textos_literals(
+    biblioteca, lector, llibres
+):
+    client_lector = client_de(lector)
+    client_biblioteca = client_de(biblioteca)
+
+    confirmada = client_lector.post(
+        "/api/prestecs/comandes/",
+        {
+            "biblioteca": biblioteca.pk,
+            "llibres": [llibres[0].pk],
+            "tipus_lliurament": Tipus.RECOLLIDA,
+        },
+        format="json",
+    )
+    assert confirmada.status_code == 201
+
+    comanda = Comanda.objects.get(pk=confirmada.json()["id"])
+
+    resposta_preparada = client_biblioteca.post(
+        f"/api/prestecs/biblioteca/comandes/{comanda.pk}/preparada/"
+    )
+    assert resposta_preparada.status_code == 200
+
+    resposta_lliurada = client_biblioteca.post(url(comanda.pk))
+    assert resposta_lliurada.status_code == 200
+
+    assert list(
+        comanda.notificacions.order_by("creada", "id").values_list("text", flat=True)
+    ) == [
+        "La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant",
+        "La teva comanda ja està llesta per recollir a Biblioteca Montbau.",
+        "Has recollit la teva comanda a Biblioteca Montbau. Gaudeix del teu llibre!",
+    ]
