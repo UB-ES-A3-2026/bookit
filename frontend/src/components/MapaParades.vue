@@ -19,6 +19,8 @@ const props = defineProps({
   llocDe: { type: Function, required: true },
   // Noms dels tipus de parada ("Recollida", "Lliurament").
   tipus: { type: Object, required: true },
+  // Nom accessible del mapa; canvia quan es mostra la ruta de demà (US25).
+  etiqueta: { type: String, default: "Mapa amb les parades de la ruta d'avui" },
 });
 
 const contenidor = ref(null);
@@ -153,7 +155,7 @@ onBeforeUnmount(destrueixMapa);
       class="mapa"
       data-testid="mapa-parades"
       role="region"
-      aria-label="Mapa amb les parades de la ruta d'avui"
+      :aria-label="etiqueta"
     ></div>
     <p v-if="avis" class="avis-mapa" role="note">{{ avis }}</p>
   </section>

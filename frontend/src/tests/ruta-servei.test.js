@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { completaParada, fallaParada } from "../services/ruta.js";
+import { completaParada, fallaParada, llistaRutaDema } from "../services/ruta.js";
 
 // US13-T6: el servei de les parades crida els endpoints del contracte.
 const api = vi.hoisted(() => ({
@@ -48,5 +48,23 @@ describe("fallaParada", () => {
     api.post.mockRejectedValue(error);
 
     await expect(fallaParada(19, "")).rejects.toBe(error);
+  });
+});
+
+// US25-T4: la ruta de demà es demana a l'endpoint del contracte.
+describe("llistaRutaDema", () => {
+  it("fa GET a l'endpoint de la ruta de demà i retorna les parades", async () => {
+    const parades = [{ id: 30, ordre: 1, tipus: "recollida" }];
+    api.get.mockResolvedValue({ data: parades });
+
+    await expect(llistaRutaDema()).resolves.toEqual(parades);
+    expect(api.get).toHaveBeenCalledWith("/prestecs/repartidor/ruta-dema/");
+  });
+
+  it("propaga l'error de l'API", async () => {
+    const error = Object.assign(new Error("conflicte"), { response: { status: 409 } });
+    api.get.mockRejectedValue(error);
+
+    await expect(llistaRutaDema()).rejects.toBe(error);
   });
 });
