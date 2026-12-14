@@ -6,6 +6,7 @@ franges horàries del repartidor.
 **Estat**:
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
+- `[implementat]` la consulta del recorregut pels carrers (US23-T2);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
 - `[pendent]` la confirmació de les accions i els estats definitius de les parades.
@@ -45,6 +46,7 @@ pendent, rebutjat o desactivat, rep `403`.
 | Estat | Mètode | Ruta | Descripció | Permís |
 |---|---|---|---|---|
 | `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/` | Ruta i parades del dia del repartidor autenticat | Repartidor validat |
+| `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/recorregut/` | Geometria, distància i durada estimada de la ruta d'avui | Repartidor validat |
 | `[implementat]` | `GET` | `/api/usuaris/repartidor/franges/` | Consulta les franges setmanals del repartidor | Repartidor validat |
 | `[implementat]` | `PUT` | `/api/usuaris/repartidor/franges/` | Substitueix totes les franges setmanals del repartidor | Repartidor validat |
 | `[proposat]` | `GET` | `/api/prestecs/repartidor/parades/<id>/` | Detall d'una parada pròpia | Repartidor validat |
@@ -263,6 +265,65 @@ generar una seqüència vàlida:
   "detail": "La ruta conté dades inconsistents."
 }
 ```
+
+## Consultar el recorregut pels carrers
+
+`GET /api/prestecs/repartidor/ruta-avui/recorregut/`
+
+Requereix un repartidor actiu amb el perfil validat. No té paràmetres de ruta
+ni cos de petició. Els paràmetres de query no formen part del contracte. La
+ruta consultada correspon sempre al repartidor autenticat i a la data local
+actual.
+
+El recorregut es calcula amb les parades retornades per
+`GET /api/prestecs/repartidor/ruta-avui/`, en el seu ordre. S'ometen del càlcul
+les parades que no tenen latitud o longitud. Cada punt es representa en l'ordre
+`[longitud, latitud]`.
+
+### Resposta correcta
+
+**200 OK** quan el servei calcula el recorregut:
+
+```json
+{
+  "geometria": [
+    [2.173404, 41.385064],
+    [2.174355, 41.403629]
+  ],
+  "distancia_m": 1250.5,
+  "durada_s": 420
+}
+
+Sense recorregut
+Si no hi ha ruta per avui, queden menys de dues parades amb coordenades vàlides
+o el servei de routing no es pot utilitzar o retorna una resposta invàlida,
+l'endpoint retorna 200 OK amb:
+
+{
+  "geometria": null,
+  "distancia_m": null,
+  "durada_s": null
+}
+
+Errors
+401 Unauthorized sense autenticació o amb un token invàlid/caducat:
+
+{
+  "detail": "Credencials d'autenticació no disponibles."
+}
+
+403 Forbidden si l'usuari no és un repartidor actiu amb perfil validat:
+
+{
+  "detail": "No té permisos per realitzar aquesta acció."
+}
+
+409 Conflict si les dades de les parades són incoherents i no es pot
+calcular un ordre vàlid:
+
+{
+  "detail": "La ruta conté dades inconsistents."
+}
 
 # Bloc 2 — Parades de la ruta (US13)
 
