@@ -467,3 +467,66 @@ s'actualitzen aquí i al model abans d'implementar la resta d'endpoints.
   sistema sol en marcar-les com a llestes, amb l'ordre `assigna_comandes` per a les que es queden sense repartidor.
   Cada lliurament ocupa 30 minuts i es busca a partir de l'endemà. En assignar-la, la comanda entra a la ruta del dia
   del repartidor (vegeu `docs/api-repartidor.md`).
+
+## US29-T1 — Proveïdor de pagament
+
+Per a la US29 es tria **Stripe**, començant pel sandbox i Stripe Checkout allotjat.
+L'abast d'US29 és exclusivament el mode de prova: tots els pagaments seran
+simulats, no mouran diners ni generaran comissions de processament. La selecció
+prioritza una integració web amb fluxos de prova de pagament correcte, fallit,
+autenticació i reemborsament, i evita recollir dades de targeta al frontend de
+bookit.
+
+| Proveïdor | Proves i integració | Cost publicat per una targeta de consum de l'EEE en un pagament de 2,50 € |
+|---|---|---|
+| Stripe | Sandbox aïllat, targetes de prova i Checkout allotjat; l'endpoint pot validar la signatura dels webhooks. | 1,5 % + 0,25 € = 0,2875 € (aprox. 0,29 €). |
+| Mollie | Clau de prova, Checkout allotjat i webhooks; bon suport de mètodes locals com Bizum. | 1,8 % + 0,25 € = 0,295 €. |
+| PayPal | Sandbox amb comptes simulats; API i credencials de sandbox separades de live. | Tarifa nacional publicada del 2,9 % + 0,35 € = 0,4225 €. |
+| Redsys | Sandbox de TPV; la integració habitual depèn del comerç i de l'entitat bancària. El compte de prova temporal indicat per Redsys dura 7 dies. | Depèn de l'acord amb l'entitat bancària. |
+
+Stripe és lleugerament més barat que Mollie per la categoria comparada i té
+proves oficials de pagaments correctes, errors, 3D Secure i reemborsaments.
+PayPal té una comissió fixa més alta per a l'import petit de l'enviament.
+Redsys és una alternativa propera al mercat local, però afegeix dependència
+d'un TPV i de l'entitat bancària. Les comissions són les tarifes públiques
+consultades el 14/12/2026; depenen del tipus i origen del mètode de pagament i
+cal revisar-les abans d'un desplegament real. Sobre els 2,50 € actuals, la
+comissió estàndard de Stripe representa aproximadament l'11,5 % de l'import;
+la selecció del proveïdor no canvia P8 ni decideix qui assumeix aquesta
+comissió.
+
+### Configuració i límits de l'entorn de prova
+
+- En local, `STRIPE_SECRET_KEY` conté una clau del sandbox (`sk_test_...`) i
+  `STRIPE_WEBHOOK_SECRET` el secret de signatura de l'endpoint de prova
+  (`whsec_...`). Els valors d'exemple són a `.env.example`.
+- En el Render Web Service del backend, afegiu aquestes dues variables com a
+  secrets de prova. El secret del webhook només es pot obtenir després de
+  crear l'endpoint quan T2/T3 en defineixin la ruta.
+- La configuració de l'aplicació per a US29 només ha d'acceptar claus `sk_test_`
+  i secrets de webhooks de prova. No configureu claus `sk_live_...` o
+  `pk_live_...` ni activeu cobraments reals.
+- Stripe Checkout allotjat torna al frontend amb l'URL de la sessió; bookit no
+  necessita una clau publicable ni cap clau `VITE_`. Les claus privades mai no
+  s'envien al navegador.
+- El backend ha de calcular l'import amb `COST_ENVIAMENT_DOMICILI`, no confiar
+  en un import enviat pel client, i crear la comanda només després de validar
+  la notificació signada de pagament correcte. Aquest flux es concreta a T2/T3.
+- Per començar, un membre de l'equip amb accés al compte Stripe ha de crear o
+  seleccionar el sandbox al Dashboard, copiar-ne les claus de prova a `.env` i
+  configurar-ne els secrets a Render. No s'han creat comptes ni claus
+  personals com a part del canvi al repositori.
+- Feu servir només targetes de prova; no feu servir targetes reals. Les claus
+  de prova i el secret `whsec_...` són secrets igualment: no s'han de
+  versionar ni registrar en logs.
+
+Fonts oficials consultades el 14/12/2026:
+
+- [Preus de Stripe a Espanya](https://stripe.com/es/pricing) i
+  [proves de Stripe](https://docs.stripe.com/testing?locale=es-ES).
+- [Preus de Mollie a Espanya](https://www.mollie.com/es/pricing) i
+  [documentació del mode de prova](https://docs.mollie.com/reference/testing).
+- [Tarifes de PayPal a Espanya](https://paypalmanager-v2.paypal.com/es/business/fees) i
+  [guia del sandbox](https://developer.paypal.com/sandbox-testing/overview/).
+- [Entorns de prova de Redsys](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/).
+- [Webhooks de Stripe](https://docs.stripe.com/webhooks?lang=python&locale=en-GB).
