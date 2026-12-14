@@ -11,7 +11,7 @@ from cataleg.permisos import EsBibliotecaActiva
 from prestecs.assignacio import assigna_comanda
 from prestecs.models import Comanda, Parada, Prestec, Ruta
 from prestecs.permisos import EsUsuariActiu
-from prestecs.rutes import DadesRutaInconsistents, calcula_i_desaa_ordre_ruta
+from prestecs.rutes import DadesRutaInconsistents, ErrorServeiRecorregut, calcula_i_desaa_ordre_ruta, calcula_recorregut
 from prestecs.serializers import (
     SENSE_ESTOC,
     ComandaBibliotecaSerializer,
@@ -362,3 +362,49 @@ class FallarParadaView(APIView):
             ParadaFallidaSerializer(parada).data,
             status=status.HTTP_200_OK,
         )
+
+class RecorregutRutaAvuiView(APIView):
+    permission_classes = [EsRepartidorValidat]
+
+    def get(self, request):
+        resposta_buida = {
+            "geometria": None,
+            "distancia_m": None,
+            "durada_s": None,
+        }
+        ruta = Ruta.objects.filter(
+            repartidor=request.user,
+            data=timezone.localdate(),
+        ).first()
+
+        if ruta is None:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        try:
+            parades = calcula_i_desaa_ordre_ruta(ruta)
+        except DadesRutaInconsistents:
+            return Response(
+                {"detail": "La ruta conté dades inconsistents."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        parades_serialitzades = ParadaRutaSerializer(parades, many=True).data
+        coordenades = [
+            [parada["adreca"]["longitud"], parada["adreca"]["latitud"]]
+            for parada in parades_serialitzades
+            if parada["adreca"]["longitud"] is not None
+            and parada["adreca"]["latitud"] is not None
+        ]
+
+        if len(coordenades) < 2:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        try:
+            dades_recorregut = calcula_recorregut(
+                coordenades,
+                request.user.perfil_repartidor.vehicle,
+            )
+        except ErrorServeiRecorregut:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        return Response(dades_recorregut, status=status.HTTP_200_OK)

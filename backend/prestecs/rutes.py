@@ -1,10 +1,19 @@
 from datetime import time
 from heapq import heappop, heappush
 from itertools import count
+import json
+import math
 
 from django.db import transaction
 
 from prestecs.models import Comanda, Parada, Ruta
+
+
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from django.conf import settings
+from usuaris.models import PerfilRepartidor
 
 
 class DadesRutaInconsistents(ValueError):
@@ -165,3 +174,99 @@ def calcula_i_desaa_ordre_ruta(ruta):
         Parada.objects.bulk_update(numerades, ["ordre"])
 
     return ordenades
+
+class ErrorServeiRecorregut(Exception):
+    """Indica que el servei extern no ha pogut calcular un recorregut."""
+
+
+PERFILS_ORS = {
+    PerfilRepartidor.Vehicle.BICI: "cycling-regular",
+    PerfilRepartidor.Vehicle.COTXE: "driving-car",
+}
+
+
+def calcula_recorregut(coordenades, vehicle):
+    """Calcula el recorregut ORS entre coordenades ordenades [longitud, latitud]."""
+    if len(coordenades) < 2:
+        raise ErrorServeiRecorregut("Calen almenys dues coordenades.")
+
+    perfil = PERFILS_ORS.get(vehicle)
+    if perfil is None:
+        raise ErrorServeiRecorregut(
+            "No hi ha cap perfil ORS aprovat per al vehicle."
+        )
+
+    api_key = settings.OPENROUTESERVICE_API_KEY
+    if not api_key:
+        raise ErrorServeiRecorregut("No s'ha configurat la clau d'ORS.")
+
+    peticio = Request(
+        f"https://api.openrouteservice.org/v2/directions/{perfil}/geojson",
+        data=json.dumps({"coordinates": coordenades}).encode("utf-8"),
+        headers={
+            "Authorization": api_key,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(peticio, timeout=5) as resposta:
+            dades = json.loads(resposta.read().decode("utf-8"))
+    except (
+        HTTPError,
+        URLError,
+        TimeoutError,
+        OSError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    ) as error:
+        raise ErrorServeiRecorregut(
+            "El servei de recorreguts no ha retornat una resposta vàlida."
+        ) from error
+
+    try:
+        geometria = dades["features"][0]["geometry"]["coordinates"]
+        resum = dades["features"][0]["properties"]["summary"]
+        distancia = resum["distance"]
+        durada = resum["duration"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise ErrorServeiRecorregut(
+            "La resposta del servei de recorreguts és incompleta."
+        ) from error
+
+    def es_numero_finit(valor):
+        return (
+            isinstance(valor, (int, float))
+            and not isinstance(valor, bool)
+            and math.isfinite(valor)
+        )
+
+    geometria_valida = (
+        isinstance(geometria, list)
+        and len(geometria) >= 2
+        and all(
+            isinstance(punt, list)
+            and len(punt) == 2
+            and all(es_numero_finit(coordenada) for coordenada in punt)
+            and -180 <= punt[0] <= 180
+            and -90 <= punt[1] <= 90
+            for punt in geometria
+        )
+    )
+    if (
+        not geometria_valida
+        or not es_numero_finit(distancia)
+        or not es_numero_finit(durada)
+        or distancia < 0
+        or durada < 0
+    ):
+        raise ErrorServeiRecorregut(
+            "La resposta del servei de recorreguts no és vàlida."
+        )
+
+    return {
+        "geometria": geometria,
+        "distancia_m": distancia,
+        "durada_s": durada,
+    }
