@@ -138,3 +138,72 @@ def test_endpoint_public_ignora_un_token_invalid(client):
 
     assert resposta.status_code == 200
     assert resposta.data == RESPOSTA
+
+@pytest.mark.django_db
+def test_compte_inactiu_te_la_mateixa_resposta_que_un_compte_actiu(
+    client, usuari_actiu
+):
+    resposta_actiu = demana_canvi(client, {"correu": usuari_actiu.email})
+    mail.outbox.clear()
+
+    Usuari.objects.create_user(
+        email="inactiu@example.com",
+        password=None,
+        name="Compte inactiu",
+        address="",
+        library_card_number="inactiu-123",
+        is_active=False,
+    )
+
+    resposta_inactiu = demana_canvi(
+        client,
+        {"correu": "inactiu@example.com"},
+    )
+
+    assert resposta_inactiu.status_code == resposta_actiu.status_code == 200
+    assert resposta_inactiu.data == resposta_actiu.data == RESPOSTA
+    assert mail.outbox == []
+
+
+@pytest.mark.django_db
+def test_flux_complet_des_de_la_demanada_fins_al_canvi_de_contrasenya(
+    client, usuari_actiu
+):
+    resposta_demanada = demana_canvi(client, {"correu": usuari_actiu.email})
+
+    assert resposta_demanada.status_code == 200
+    assert resposta_demanada.data == RESPOSTA
+    assert len(mail.outbox) == 1
+
+    enllac = next(
+        linia
+        for linia in mail.outbox[0].body.splitlines()
+        if linia.startswith("https://bookit.example/")
+    )
+    uid, token = enllac.rstrip("/").split("/")[-2:]
+
+    assert uid not in str(resposta_demanada.data)
+    assert token not in str(resposta_demanada.data)
+
+    contrasenya_nova = "Canvi-Llibres-Segur-2026!"
+    resposta_canvi = client.post(
+        f"/api/auth/contrasenya/restablir/{uid}/{token}/",
+        {"contrasenya": contrasenya_nova},
+        format="json",
+    )
+
+    assert resposta_canvi.status_code == 200
+    usuari_actiu.refresh_from_db()
+    assert usuari_actiu.check_password(contrasenya_nova)
+    assert not usuari_actiu.check_password("Contrasenya-segura-123")
+
+    resposta_login = client.post(
+        "/api/auth/login/",
+        {
+            "correu": usuari_actiu.email,
+            "contrasenya": contrasenya_nova,
+        },
+        format="json",
+    )
+    assert resposta_login.status_code == 200
+    assert "access" in resposta_login.data

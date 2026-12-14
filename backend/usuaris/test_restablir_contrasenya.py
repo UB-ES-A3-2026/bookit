@@ -149,3 +149,43 @@ def test_contrasenya_feble_no_canvia_la_contrasenya_actual(
 
     usuari_actiu.refresh_from_db()
     assert usuari_actiu.check_password(CONTRASENYA_ANTIGA)
+
+
+@pytest.mark.django_db
+def test_uid_que_no_correspon_a_cap_usuari_es_rebutjat(client, usuari_actiu):
+    uid_inexistent = urlsafe_base64_encode(force_bytes(999999))
+    url = URL.format(
+        uid=uid_inexistent,
+        token=default_token_generator.make_token(usuari_actiu),
+    )
+
+    resposta = restableix(client, url)
+
+    assert resposta.status_code == 400
+    assert resposta.data == ENLLAC_INVALID
+    usuari_actiu.refresh_from_db()
+    assert usuari_actiu.check_password(CONTRASENYA_ANTIGA)
+
+
+@pytest.mark.django_db
+def test_contrasenya_similar_al_correu_no_canvia_la_contrasenya_i_no_consumeix_el_token(
+    client, usuari_actiu
+):
+    url = url_restabliment(usuari_actiu)
+
+    resposta_invalida = restableix(
+        client,
+        url,
+        "anna@example.com-2026!",
+    )
+
+    assert resposta_invalida.status_code == 400
+    assert "contrasenya" in resposta_invalida.data
+    usuari_actiu.refresh_from_db()
+    assert usuari_actiu.check_password(CONTRASENYA_ANTIGA)
+
+    resposta_valida = restableix(client, url, CONTRASENYA_NOVA)
+
+    assert resposta_valida.status_code == 200
+    usuari_actiu.refresh_from_db()
+    assert usuari_actiu.check_password(CONTRASENYA_NOVA)
