@@ -526,3 +526,177 @@ def test_menys_de_dues_coordenades_no_crida_el_servei(monkeypatch):
         "distancia_m": None,
         "durada_s": None,
     }
+
+def test_filtra_parades_sense_coordenades_i_mante_l_ordre(monkeypatch):
+    avui = date(2026, 11, 24)
+    monkeypatch.setattr("prestecs.views.timezone.localdate", lambda: avui)
+
+    repartidor = crea_repartidor()
+    biblioteca = crea_biblioteca()
+    ruta = crea_ruta_amb_coordenades(
+        repartidor,
+        crea_usuari(),
+        biblioteca,
+        avui,
+    )
+
+    comanda_sense_coordenades = Comanda.objects.create(
+        usuari=crea_usuari("lector-sense-coord@example.com"),
+        biblioteca=biblioteca,
+        repartidor=repartidor,
+        data_lliurament=avui,
+    )
+    Parada.objects.create(
+        ruta=ruta,
+        comanda=comanda_sense_coordenades,
+        tipus=Parada.Tipus.LLIVRAMENT,
+        ordre=3,
+    )
+
+    crides = []
+
+    def calcula_fals(coordenades, vehicle):
+        crides.append((coordenades, vehicle))
+        return {
+            "geometria": [[2.173404, 41.385064], [2.174355, 41.403629]],
+            "distancia_m": 1250.5,
+            "durada_s": 420,
+        }
+
+    monkeypatch.setattr("prestecs.views.calcula_recorregut", calcula_fals)
+
+    resposta = client_repartidor(repartidor).get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        "geometria": [[2.173404, 41.385064], [2.174355, 41.403629]],
+        "distancia_m": 1250.5,
+        "durada_s": 420,
+    }
+    assert crides == [
+        (
+            [[2.173404, 41.385064], [2.174355, 41.403629]],
+            PerfilRepartidor.Vehicle.BICI,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "tipus_fallada",
+    ["xarxa", "timeout", "http_500", "http_503", "json_invalid"],
+)
+def test_errors_del_servei_extern_retorn_recorregut_nul(
+    monkeypatch, settings, tipus_fallada
+):
+    from urllib.error import HTTPError, URLError
+
+    avui = date(2026, 11, 24)
+    monkeypatch.setattr("prestecs.views.timezone.localdate", lambda: avui)
+
+    repartidor = crea_repartidor()
+    crea_ruta_amb_coordenades(
+        repartidor,
+        crea_usuari(),
+        crea_biblioteca(),
+        avui,
+    )
+    settings.OPENROUTESERVICE_API_KEY = "clau-de-prova"
+
+    class RespostaMalformada:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, tipus, valor, traceback):
+            return False
+
+        def read(self):
+            return b"{"
+
+    def urlopen_fals(peticio, timeout):
+        if tipus_fallada == "xarxa":
+            raise URLError("xarxa no disponible")
+        if tipus_fallada == "timeout":
+            raise TimeoutError("temps d'espera esgotat")
+        if tipus_fallada == "http_500":
+            raise HTTPError("https://servei.example", 500, "error", None, None)
+        if tipus_fallada == "http_503":
+            raise HTTPError("https://servei.example", 503, "error", None, None)
+        return RespostaMalformada()
+
+    monkeypatch.setattr("prestecs.rutes.urlopen", urlopen_fals)
+
+    resposta = client_repartidor(repartidor).get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        "geometria": None,
+        "distancia_m": None,
+        "durada_s": None,
+    }
+
+
+def test_sense_ruta_avui_retorna_recorregut_nul(monkeypatch):
+    avui = date(2026, 11, 24)
+    monkeypatch.setattr("prestecs.views.timezone.localdate", lambda: avui)
+
+    repartidor = crea_repartidor()
+    monkeypatch.setattr(
+        "prestecs.views.calcula_recorregut",
+        lambda *args: pytest.fail("No s'ha de cridar el servei sense ruta."),
+    )
+
+    resposta = client_repartidor(repartidor).get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        "geometria": None,
+        "distancia_m": None,
+        "durada_s": None,
+    }
+
+
+def test_sense_autenticacio_no_pot_consultar_el_recorregut():
+    resposta = APIClient().get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_usuari_que_no_es_repartidor_no_pot_consultar_el_recorregut():
+    client = APIClient()
+    client.force_authenticate(crea_usuari())
+
+    resposta = client.get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_repartidor_no_obte_el_recorregut_d_un_altre(monkeypatch):
+    avui = date(2026, 11, 24)
+    monkeypatch.setattr("prestecs.views.timezone.localdate", lambda: avui)
+
+    repartidor = crea_repartidor()
+    altre_repartidor = crea_repartidor(
+        "altre@example.com",
+        "87654321X",
+    )
+    crea_ruta_amb_coordenades(
+        altre_repartidor,
+        crea_usuari(),
+        crea_biblioteca(),
+        avui,
+    )
+    monkeypatch.setattr(
+        "prestecs.views.calcula_recorregut",
+        lambda *args: pytest.fail(
+            "No s'ha de calcular la ruta d'un altre repartidor."
+        ),
+    )
+
+    resposta = client_repartidor(repartidor).get(URL_RECORREGUT_AVUI)
+
+    assert resposta.status_code == status.HTTP_200_OK
+    assert resposta.data == {
+        "geometria": None,
+        "distancia_m": None,
+        "durada_s": None,
+    }
