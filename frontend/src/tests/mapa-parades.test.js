@@ -32,9 +32,9 @@ const ruta = () => [
 
 let wrapper;
 
-async function renderitza(parades) {
+async function renderitza(parades, extra = {}) {
   wrapper = mount(MapaParades, {
-    props: { parades, llocDe, tipus: TIPUS },
+    props: { parades, llocDe, tipus: TIPUS, ...extra },
     attachTo: document.body,
   });
   await flushPromises();
@@ -177,5 +177,87 @@ describe("canvis de les parades", () => {
     wrapper = undefined;
 
     expect(document.querySelector(".leaflet-container")).toBeNull();
+  });
+});
+
+// US23-T5: recorregut pels carrers en lloc de línies rectes.
+const RECORREGUT = {
+  geometria: [
+    [2.169408, 41.386016],
+    [2.17, 41.395],
+    [2.174355, 41.403629],
+    [2.15, 41.38],
+  ],
+  distancia_m: 1250.5,
+  durada_s: 420,
+};
+const SENSE_RECORREGUT = { geometria: null, distancia_m: null, durada_s: null };
+
+const linies = () => [...document.querySelectorAll(".leaflet-overlay-pane path")];
+const avisRecorregut = () => wrapper.find(".avis-recorregut");
+const resum = () => wrapper.find('[data-testid="resum-recorregut"]');
+
+describe("recorregut pels carrers", () => {
+  it("dibuixa el recorregut de l'API i en mostra la distància i el temps", async () => {
+    await renderitza(ruta(), { recorregut: RECORREGUT });
+
+    expect(linies()).toHaveLength(1);
+    expect(linies()[0].classList).toContain("recorregut-ruta");
+    expect(marcadors()).toHaveLength(3);
+    expect(resum().text()).toContain("Distància: 1,3 km");
+    expect(resum().text()).toContain("Temps estimat: 7 min");
+    expect(avisRecorregut().exists()).toBe(false);
+  });
+
+  it("mostra els metres i les hores quan cal", async () => {
+    await renderitza(ruta(), {
+      recorregut: { ...RECORREGUT, distancia_m: 850.4, durada_s: 3900 },
+    });
+
+    expect(resum().text()).toContain("Distància: 850 m");
+    expect(resum().text()).toContain("Temps estimat: 1 h 5 min");
+  });
+
+  it("sense recorregut mostra les parades sense línies rectes i un avís", async () => {
+    await renderitza(ruta(), { recorregut: SENSE_RECORREGUT });
+
+    expect(linies()).toHaveLength(0);
+    expect(marcadors()).toHaveLength(3);
+    expect(resum().exists()).toBe(false);
+    expect(avisRecorregut().text()).toContain(
+      "No s'ha pogut calcular el recorregut pels carrers.",
+    );
+  });
+
+  it("tracta una geometria mal formada com si no hi hagués recorregut", async () => {
+    await renderitza(ruta(), {
+      recorregut: { ...RECORREGUT, geometria: [[2.17, "nord"], [2.18]] },
+    });
+
+    expect(linies()).toHaveLength(0);
+    expect(avisRecorregut().exists()).toBe(true);
+  });
+
+  it("no avisa mentre el recorregut es carrega", async () => {
+    await renderitza(ruta());
+
+    expect(linies()).toHaveLength(0);
+    expect(avisRecorregut().exists()).toBe(false);
+  });
+
+  it("no avisa si només hi ha una parada al mapa", async () => {
+    await renderitza(ruta().slice(0, 1), { recorregut: SENSE_RECORREGUT });
+
+    expect(avisRecorregut().exists()).toBe(false);
+  });
+
+  it("dibuixa el recorregut quan arriba després de les parades", async () => {
+    await renderitza(ruta());
+
+    await wrapper.setProps({ recorregut: RECORREGUT });
+    await flushPromises();
+
+    expect(linies()).toHaveLength(1);
+    expect(marcadors()).toHaveLength(3);
   });
 });
