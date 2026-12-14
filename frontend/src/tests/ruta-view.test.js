@@ -9,6 +9,7 @@ import RutaView from "../views/RutaView.vue";
 
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
 }));
 
 vi.mock("../services/ruta.js", () => servei);
@@ -304,5 +305,54 @@ describe("mapa de la ruta (US12-T7)", () => {
     await renderitza();
 
     expect(wrapper.find(".mapa-parades").exists()).toBe(false);
+  });
+});
+
+describe("recorregut pels carrers (US23-T5)", () => {
+  const ambUbicacio = [
+    { ...ruta[0], adreca: { ...ruta[0].adreca, latitud: 41.386016, longitud: 2.169408 } },
+    { ...ruta[1], adreca: { ...ruta[1].adreca, latitud: 41.403629, longitud: 2.174355 } },
+  ];
+
+  it("demana el recorregut i el mostra al mapa", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ambUbicacio);
+    servei.obteRecorregutRutaAvui.mockResolvedValue({
+      geometria: [
+        [2.169408, 41.386016],
+        [2.174355, 41.403629],
+      ],
+      distancia_m: 2400,
+      durada_s: 600,
+    });
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-testid="resum-recorregut"]').text()).toContain("2,4 km");
+    expect(wrapper.find(".avis-recorregut").exists()).toBe(false);
+  });
+
+  it("si el recorregut falla, manté la ruta i avisa", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ambUbicacio);
+    servei.obteRecorregutRutaAvui.mockRejectedValue({ response: { status: 409 } });
+    await renderitza();
+
+    expect(parades()).toHaveLength(2);
+    expect(wrapper.find(".marcador-parada").exists()).toBe(true);
+    expect(wrapper.find(".avis-recorregut").exists()).toBe(true);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("no demana el recorregut si avui no hi ha parades", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([]);
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).not.toHaveBeenCalled();
+  });
+
+  it("no demana el recorregut si la ruta no s'ha pogut carregar", async () => {
+    servei.llistaRutaAvui.mockRejectedValue(new Error("Network Error"));
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).not.toHaveBeenCalled();
   });
 });
