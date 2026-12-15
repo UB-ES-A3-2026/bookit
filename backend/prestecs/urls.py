@@ -17,7 +17,12 @@ from prestecs.views import (
     PrestecsView,
     RutaAvuiView,
 )
-from prestecs.views_devolucions import CancellarDevolucioView, DevolucionsView
+from prestecs.views_devolucions import (
+    CancellarDevolucioView,
+    DevolucioRebudaView,
+    DevolucionsBibliotecaView,
+    DevolucionsView,
+)
 
 app_name = "prestecs"
 
@@ -42,6 +47,16 @@ urlpatterns = [
         "notificacions/llegides/",
         NotificacionsLlegidesView.as_view(),
         name="notificacions-llegides",
+    ),
+    path(
+        "biblioteca/devolucions/",
+        DevolucionsBibliotecaView.as_view(),
+        name="devolucions-biblioteca",
+    ),
+    path(
+        "biblioteca/devolucions/<int:pk>/rebuda/",
+        DevolucioRebudaView.as_view(),
+        name="devolucio-rebuda",
     ),
     path(
         "biblioteca/comandes/",
