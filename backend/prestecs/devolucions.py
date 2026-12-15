@@ -2,11 +2,17 @@
 
 L'usuari programa la devolució d'un o més préstecs d'una biblioteca: o porta els
 llibres a la biblioteca o un repartidor els recull a casa seva. Mentre no s'han
-recollit, la pot cancel·lar.
+recollit, la pot cancel·lar. Quan la biblioteca rep els llibres, els préstecs es
+tanquen i els exemplars tornen a l'estoc.
 """
 
-from django.db import transaction
+from collections import Counter
 
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from cataleg.models import ExemplarBiblioteca
 from prestecs.models import Devolucio, Notificacio, Prestec
 
 Estat = Devolucio.Estat
@@ -16,6 +22,7 @@ TEXT_PROGRAMADA_DOMICILI = (
     "Has programat la devolució. Un repartidor passarà a recollir els llibres per casa teva."
 )
 TEXT_CANCELLADA = "Has cancel·lat la devolució."
+TEXT_REBUDA = "La biblioteca ha rebut els llibres que has tornat."
 
 
 class PrestecsJaProgramats(Exception):
@@ -32,6 +39,15 @@ class DevolucioNoCancellable(Exception):
     def __init__(self, estat_actual):
         super().__init__(estat_actual)
         self.estat_actual = estat_actual
+
+
+class DevolucioNoRebible(Exception):
+    """La biblioteca no pot rebre la devolució en l'estat en què està."""
+
+    def __init__(self, devolucio):
+        super().__init__(devolucio.estat)
+        self.estat_actual = devolucio.estat
+        self.tipus = devolucio.tipus
 
 
 def notifica_devolucio(devolucio, text):
@@ -85,3 +101,57 @@ def cancella_devolucio(devolucio):
         notifica_devolucio(actual, TEXT_CANCELLADA)
     devolucio.estat = actual.estat
     return devolucio
+
+
+def pot_rebre(devolucio):
+    """La biblioteca la pot rebre si l'usuari porta els llibres o si el repartidor ja els ha recollit."""
+    if devolucio.estat == Estat.RECOLLIDA:
+        return True
+    return devolucio.estat == Estat.PROGRAMADA and devolucio.tipus == Devolucio.Tipus.BIBLIOTECA
+
+
+def rep_devolucio(devolucio, avui=None):
+    """La biblioteca rep els llibres: tanca els préstecs i torna els exemplars a l'estoc.
+
+    Llança `DevolucioNoRebible` si està cancel·lada, ja s'ha rebut o és una
+    recollida a casa que el repartidor encara no ha fet.
+    """
+    avui = avui or timezone.localdate()
+    with transaction.atomic():
+        actual = Devolucio.objects.select_for_update().get(pk=devolucio.pk)
+        if not pot_rebre(actual):
+            raise DevolucioNoRebible(actual)
+
+        prestecs = list(actual.prestecs.select_for_update().order_by("pk"))
+        Prestec.objects.filter(pk__in=[prestec.pk for prestec in prestecs]).update(data_devolucio=avui)
+        retorna_a_l_estoc(actual.biblioteca_id, Counter(prestec.llibre_id for prestec in prestecs))
+
+        actual.estat = Estat.REBUDA
+        actual.save(update_fields=["estat"])
+        notifica_devolucio(actual, TEXT_REBUDA)
+    devolucio.estat = actual.estat
+    return devolucio
+
+
+def retorna_a_l_estoc(id_biblioteca, quantitats_per_llibre):
+    """Suma els exemplars tornats a l'estoc de la biblioteca.
+
+    Bloqueja per llibre, en el mateix ordre que en confirmar o cancel·lar una
+    comanda, perquè no s'esperin mútuament. Si la biblioteca ha tret el llibre del
+    catàleg mentre era en préstec, el torna a afegir amb els exemplars rebuts.
+    """
+    exemplars = {
+        exemplar.llibre_id: exemplar
+        for exemplar in ExemplarBiblioteca.objects.select_for_update()
+        .filter(biblioteca_id=id_biblioteca, llibre_id__in=quantitats_per_llibre)
+        .order_by("llibre_id")
+    }
+    for id_llibre, quantitat in sorted(quantitats_per_llibre.items()):
+        if id_llibre in exemplars:
+            ExemplarBiblioteca.objects.filter(pk=exemplars[id_llibre].pk).update(
+                quantitat=F("quantitat") + quantitat
+            )
+        else:
+            ExemplarBiblioteca.objects.create(
+                biblioteca_id=id_biblioteca, llibre_id=id_llibre, quantitat=quantitat
+            )
