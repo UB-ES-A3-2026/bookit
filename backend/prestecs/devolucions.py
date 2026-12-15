@@ -13,7 +13,8 @@ from django.db.models import F
 from django.utils import timezone
 
 from cataleg.models import ExemplarBiblioteca
-from prestecs.models import Devolucio, Notificacio, Prestec
+from prestecs.models import Devolucio, Notificacio, Parada, Prestec
+from usuaris.geocodificacio import geocodifica_text
 
 Estat = Devolucio.Estat
 
@@ -22,6 +23,7 @@ TEXT_PROGRAMADA_DOMICILI = (
     "Has programat la devolució. Un repartidor passarà a recollir els llibres per casa teva."
 )
 TEXT_CANCELLADA = "Has cancel·lat la devolució."
+TEXT_RECOLLIDA = "El repartidor ha recollit els llibres i els porta a la biblioteca."
 TEXT_REBUDA = "La biblioteca ha rebut els llibres que has tornat."
 
 
@@ -60,6 +62,10 @@ def programa_devolucio(usuari, prestecs, tipus, adreca_recollida=""):
     Els préstecs es bloquegen mentre es comprova que cap no té ja una devolució en
     curs, perquè dues peticions alhora no en programin dues dels mateixos llibres.
     Llança `PrestecsJaProgramats` amb els que ja en tenen.
+
+    Si és una recollida a casa, es geocodifica l'adreça per al mapa i s'assigna a
+    un repartidor (US9-T3). Si no hi ha cap forat, es queda programada sense
+    repartidor fins que l'ordre `assigna_comandes` la pugui assignar.
     """
     with transaction.atomic():
         ids = [prestec.pk for prestec in prestecs]
@@ -87,20 +93,104 @@ def programa_devolucio(usuari, prestecs, tipus, adreca_recollida=""):
         else:
             text = TEXT_PROGRAMADA_DOMICILI
         notifica_devolucio(devolucio, text)
+
+    if tipus == Devolucio.Tipus.DOMICILI:
+        # Fora de la transacció: la geocodificació fa una petició i pot trigar.
+        desa_coordenades_recollida(devolucio)
+        from prestecs.assignacio import assigna_devolucio
+
+        assigna_devolucio(devolucio)
     return devolucio
 
 
+def desa_coordenades_recollida(devolucio):
+    """Geocodifica l'adreça de recollida per al mapa de la ruta. Retorna si s'han trobat."""
+    coordenades = None
+    if devolucio.adreca_recollida.strip():
+        coordenades = geocodifica_text(f"{devolucio.adreca_recollida}, Catalunya, Espanya")
+    devolucio.latitud_recollida, devolucio.longitud_recollida = coordenades or (None, None)
+    devolucio.save(update_fields=["latitud_recollida", "longitud_recollida"])
+    return coordenades is not None
+
+
 def cancella_devolucio(devolucio):
-    """Cancel·la una devolució que encara no s'ha recollit. Els préstecs continuen oberts."""
+    """Cancel·la una devolució que encara no s'ha recollit. Els préstecs continuen oberts.
+
+    Si era una recollida a casa, les seves parades pendents es cancel·len i surten de
+    la ruta del repartidor, i el forat que ocupava queda lliure.
+    """
     with transaction.atomic():
         actual = Devolucio.objects.select_for_update().get(pk=devolucio.pk)
         if actual.estat != Estat.PROGRAMADA:
             raise DevolucioNoCancellable(actual.estat)
         actual.estat = Estat.CANCELLADA
         actual.save(update_fields=["estat"])
+        Parada.objects.filter(devolucio=actual, estat=Parada.Estat.PENDENT).update(
+            estat=Parada.Estat.CANCELLADA
+        )
         notifica_devolucio(actual, TEXT_CANCELLADA)
     devolucio.estat = actual.estat
     return devolucio
+
+
+class ParadaDevolucioNoValida(Exception):
+    """La devolució no permet completar aquesta parada (US9-T3)."""
+
+    def __init__(self, missatge="La devolució no permet completar aquesta parada."):
+        super().__init__(missatge)
+
+
+def completa_parada_devolucio(parada, repartidor):
+    """Fa el que toca a la devolució quan el repartidor completa una de les seves parades.
+
+    Es crida des de `completa_parada`, dins de la seva transacció. Completar la
+    recollida a casa passa la devolució a "recollida" i avisa l'usuari. Completar el
+    lliurament a la biblioteca no canvia la devolució: és la biblioteca qui confirma
+    que ha rebut els llibres (US9-T2).
+    """
+    devolucio = Devolucio.objects.select_for_update().get(pk=parada.devolucio_id)
+    if devolucio.estat == Estat.CANCELLADA:
+        raise ParadaDevolucioNoValida()
+
+    if parada.tipus == Parada.Tipus.RECOLLIDA:
+        if devolucio.estat != Estat.PROGRAMADA:
+            raise ParadaDevolucioNoValida()
+        devolucio.estat = Estat.RECOLLIDA
+        devolucio.save(update_fields=["estat"])
+        notifica_devolucio(devolucio, TEXT_RECOLLIDA)
+    elif devolucio.estat == Estat.PROGRAMADA:
+        raise ParadaDevolucioNoValida(
+            "Primer has de completar la recollida d'aquesta devolució a casa de l'usuari."
+        )
+    parada.devolucio = devolucio
+
+
+def falla_parada_devolucio(parada):
+    """Fa el que toca a la devolució quan una de les seves parades falla (US9-T3).
+
+    Es crida des de `fallar_parada`, dins de la seva transacció. Si falla la
+    recollida a casa, la devolució continua programada: les altres parades es
+    cancel·len i es busca un altre forat, com amb les comandes (US13-T12). Si falla el
+    lliurament a la biblioteca, el repartidor ja té els llibres i la devolució
+    continua recollida: la biblioteca la rebrà quan li arribin.
+    """
+    devolucio = Devolucio.objects.select_for_update().get(pk=parada.devolucio_id)
+    if parada.tipus != Parada.Tipus.RECOLLIDA or devolucio.estat != Estat.PROGRAMADA:
+        return
+
+    Parada.objects.filter(devolucio=devolucio, estat=Parada.Estat.PENDENT).exclude(
+        pk=parada.pk
+    ).update(estat=Parada.Estat.CANCELLADA)
+    devolucio.repartidor = None
+    devolucio.data_recollida = None
+    devolucio.hora_inici_recollida = None
+    devolucio.hora_fi_recollida = None
+    devolucio.save(
+        update_fields=["repartidor", "data_recollida", "hora_inici_recollida", "hora_fi_recollida"]
+    )
+    from prestecs.assignacio import assigna_devolucio
+
+    assigna_devolucio(devolucio)
 
 
 def pot_rebre(devolucio):

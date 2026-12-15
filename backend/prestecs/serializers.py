@@ -293,11 +293,19 @@ class LlibreParadaSerializer(serializers.Serializer):
 
 
 class ParadaRutaSerializer(serializers.Serializer):
+    """Una parada de la ruta del repartidor.
+
+    És d'una comanda o d'una devolució recollida a casa (US9-T3): `comanda` i
+    `devolucio` diuen de quina és, i l'altre camp val `null`. `estat` és el de la
+    comanda o el de la devolució.
+    """
+
     id = serializers.IntegerField(read_only=True)
     ordre = serializers.IntegerField(read_only=True)
     tipus = serializers.CharField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
-    estat = serializers.CharField(source="comanda.estat", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
+    estat = serializers.SerializerMethodField()
     # Estat propi de la parada (US13-T5): el frontend amaga els botons de les
     # parades que ja s'han completat o han fallat.
     estat_parada = serializers.CharField(source="estat", read_only=True)
@@ -305,12 +313,22 @@ class ParadaRutaSerializer(serializers.Serializer):
     llibres = serializers.SerializerMethodField()
     adreca = serializers.SerializerMethodField()
 
+    def get_estat(self, parada):
+        if parada.es_devolucio:
+            return parada.devolucio.estat
+        return parada.comanda.estat
+
     def get_llibres(self, parada):
-        linies = parada.comanda.linies.all()
-        llibres = [linia.llibre for linia in linies]
+        if parada.es_devolucio:
+            prestecs = sorted(parada.devolucio.prestecs.all(), key=lambda prestec: prestec.pk)
+            llibres = [prestec.llibre for prestec in prestecs]
+        else:
+            llibres = [linia.llibre for linia in parada.comanda.linies.all()]
         return LlibreParadaSerializer(llibres, many=True).data
 
     def get_adreca(self, parada):
+        if parada.es_devolucio:
+            return self.adreca_devolucio(parada)
         comanda = parada.comanda
 
         # Les coordenades són per al mapa de la ruta (US12-T13); valen `null` si no
@@ -335,6 +353,25 @@ class ParadaRutaSerializer(serializers.Serializer):
             "longitud": coordenada(comanda.longitud_lliurament),
         }
 
+    def adreca_devolucio(self, parada):
+        """En una devolució, es recull a casa de l'usuari i es porta a la biblioteca."""
+        devolucio = parada.devolucio
+        if parada.tipus == "recollida":
+            return {
+                "biblioteca": None,
+                "text": devolucio.adreca_recollida,
+                "latitud": coordenada(devolucio.latitud_recollida),
+                "longitud": coordenada(devolucio.longitud_recollida),
+            }
+
+        biblioteca = devolucio.biblioteca.biblioteca
+        return {
+            "biblioteca": {"id": devolucio.biblioteca_id, "nom": biblioteca.nom},
+            "text": None,
+            "latitud": coordenada(biblioteca.latitud),
+            "longitud": coordenada(biblioteca.longitud),
+        }
+
 
 class ParadaCompletadaSerializer(serializers.Serializer):
     id = serializers.IntegerField(read_only=True)
@@ -343,6 +380,7 @@ class ParadaCompletadaSerializer(serializers.Serializer):
     estat = serializers.CharField(read_only=True)
     completada_el = serializers.DateTimeField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
 
 class FallarParadaSerializer(serializers.Serializer):
     motiu = serializers.CharField(
@@ -365,6 +403,7 @@ class ParadaFallidaSerializer(serializers.Serializer):
     motiu = serializers.CharField(read_only=True)
     completada_el = serializers.DateTimeField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
 
 
 class DevolucioBibliotecaSerializer(DevolucioSerializer):
