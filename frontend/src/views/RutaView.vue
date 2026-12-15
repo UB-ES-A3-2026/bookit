@@ -19,6 +19,12 @@ const ESTATS = {
   lliurada: "Lliurada",
   cancellada: "Cancel·lada",
 };
+// Estats d'una devolució (US9). `rebuda` i `cancellada` es diuen igual que a les comandes.
+const ESTATS_DEVOLUCIO = {
+  ...ESTATS,
+  programada: "Programada",
+  recollida: "Recollida",
+};
 
 const router = useRouter();
 
@@ -44,12 +50,45 @@ function textParades(total) {
   return total === 1 ? "1 parada" : `${total} parades`;
 }
 
-// Una recollida es fa a la biblioteca i un lliurament, a l'adreça de l'usuari.
+// Una parada és d'una comanda o, des de la US9, d'una devolució (`comanda` a null).
+function esDevolucio(parada) {
+  return parada.devolucio !== undefined && parada.devolucio !== null;
+}
+
+// En una comanda la recollida es fa a la biblioteca i el lliurament a casa de
+// l'usuari; en una devolució és al revés. Per això el lloc surt de l'adreça: si
+// porta la biblioteca, és la biblioteca, i si no, l'adreça de l'usuari.
 function llocParada(parada) {
-  if (parada.tipus === "recollida") {
+  const esBiblioteca = esDevolucio(parada)
+    ? parada.tipus === "lliurament"
+    : parada.tipus === "recollida";
+  if (esBiblioteca) {
     return parada.adreca?.biblioteca?.nom ?? "Biblioteca no disponible";
   }
   return parada.adreca?.text || "Adreça no disponible";
+}
+
+function textOrigen(parada) {
+  if (esDevolucio(parada)) {
+    return `Devolució ${parada.devolucio} · ${ESTATS_DEVOLUCIO[parada.estat] ?? parada.estat}`;
+  }
+  return `Comanda ${parada.comanda} · ${ESTATS[parada.estat] ?? parada.estat}`;
+}
+
+function textTipus(parada) {
+  const nom = TIPUS[parada.tipus] ?? parada.tipus;
+  if (!esDevolucio(parada)) {
+    return nom;
+  }
+  return parada.tipus === "recollida" ? `${nom} a casa` : `${nom} a la biblioteca`;
+}
+
+// Les parades de la mateixa comanda o de la mateixa devolució.
+function mateixOrigen(una, altra) {
+  if (esDevolucio(una)) {
+    return altra.devolucio === una.devolucio;
+  }
+  return !esDevolucio(altra) && altra.comanda === una.comanda;
 }
 
 // Una parada sense `estat_parada` es tracta com a pendent.
@@ -57,16 +96,21 @@ function estaPendent(parada) {
   return (parada.estat_parada ?? "pendent") === "pendent";
 }
 
-// Un lliurament no es pot completar mentre la recollida de la mateixa comanda
-// estigui pendent: la comanda encara no ha sortit de la biblioteca.
+// Un lliurament no es pot completar mentre la recollida de la mateixa comanda (o
+// devolució) estigui pendent: encara no tens els llibres.
 function esperaRecollida(parada) {
   return (
     parada.tipus === "lliurament" &&
     parades.value.some(
-      (altra) =>
-        altra.comanda === parada.comanda && altra.tipus === "recollida" && estaPendent(altra),
+      (altra) => mateixOrigen(parada, altra) && altra.tipus === "recollida" && estaPendent(altra),
     )
   );
+}
+
+function textEsperaRecollida(parada) {
+  return esDevolucio(parada)
+    ? "Primer marca la recollida d'aquesta devolució a casa de l'usuari."
+    : "Primer marca la recollida d'aquesta comanda a la biblioteca.";
 }
 
 function obreFallida(parada) {
@@ -211,7 +255,8 @@ onMounted(carregaRuta);
       <h1>La meva ruta d'avui</h1>
       <p class="description">
         Les parades del dia en l'ordre en què les has de fer. Cada comanda es
-        recull a la biblioteca abans de lliurar-la.
+        recull a la biblioteca abans de lliurar-la, i cada devolució es recull a
+        casa de l'usuari abans de portar-la a la biblioteca.
       </p>
 
       <p v-if="carregant" class="estat" role="status">Carregant la ruta...</p>
@@ -228,7 +273,12 @@ onMounted(carregaRuta);
       </p>
 
       <template v-else>
-        <MapaParades :parades="paradesEnOrdre" :lloc-de="llocParada" :tipus="TIPUS" />
+        <MapaParades
+          :parades="paradesEnOrdre"
+          :lloc-de="llocParada"
+          :tipus="TIPUS"
+          :nom-de="textTipus"
+        />
 
         <p class="resum">{{ textParades(parades.length) }}</p>
         <p v-if="missatge" class="missatge-exit" role="status">{{ missatge }}</p>
@@ -238,7 +288,7 @@ onMounted(carregaRuta);
             v-for="parada in paradesEnOrdre"
             :key="parada.id"
             class="parada"
-            :class="`parada-${parada.tipus}`"
+            :class="[`parada-${parada.tipus}`, { 'parada-devolucio': esDevolucio(parada) }]"
           >
             <span class="ordre" aria-hidden="true">{{ parada.ordre }}</span>
 
@@ -246,11 +296,9 @@ onMounted(carregaRuta);
               <div class="parada-capcalera">
                 <h2>
                   <span class="nomes-lector">Parada {{ parada.ordre }}: </span>
-                  <span class="tipus">{{ TIPUS[parada.tipus] ?? parada.tipus }}</span>
+                  <span class="tipus">{{ textTipus(parada) }}</span>
                 </h2>
-                <span class="comanda">
-                  Comanda {{ parada.comanda }} · {{ ESTATS[parada.estat] ?? parada.estat }}
-                </span>
+                <span class="comanda">{{ textOrigen(parada) }}</span>
               </div>
 
               <p class="lloc">{{ llocParada(parada) }}</p>
@@ -267,7 +315,7 @@ onMounted(carregaRuta);
                 :id="`espera-recollida-${parada.id}`"
                 class="avis-recollida"
               >
-                Primer marca la recollida d'aquesta comanda a la biblioteca.
+                {{ textEsperaRecollida(parada) }}
               </p>
 
               <div v-if="estaPendent(parada)" class="accions-parada">
@@ -470,6 +518,11 @@ h1 {
 
 .parada-lliurament .ordre {
   background: #1d5a36;
+}
+
+/* Les parades de devolucions (US9) porten una vora discontínua. */
+.parada-devolucio {
+  border-left-style: dashed;
 }
 
 .parada-cos {
