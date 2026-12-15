@@ -186,6 +186,14 @@ class PagamentSerializer(serializers.ModelSerializer):
         return self.context["url_pagament"]
 
 
+class EstatPagamentSerializer(serializers.ModelSerializer):
+    """Estat d'un pagament, perquè el frontend mostri com ha acabat (US29-T3)."""
+
+    class Meta:
+        model = Pagament
+        fields = ("id", "estat", "cost_enviament", "motiu", "comanda")
+
+
 class NotificacioSerializer(serializers.ModelSerializer):
     """Una notificació de l'usuari (US8-T3)."""
 
