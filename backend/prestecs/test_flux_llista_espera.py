@@ -5,13 +5,16 @@ sencer amb només crides a l'API (l'usuari, un altre lector i la biblioteca) i e
 comprova què passa quan dues operacions que tornen l'estoc arriben alhora.
 """
 
+import threading
 from datetime import timedelta
 
 import pytest
+from django.db import connection
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from cataleg.models import ExemplarBiblioteca, Llibre, LlistaEspera
+from cataleg.serializers import ExemplarsCatalegSerializer
 from prestecs.devolucions import programa_devolucio, rep_devolucio
 from prestecs.models import Comanda, Devolucio, LiniaComanda, Notificacio, Prestec
 from usuaris.models import Biblioteca, Usuari
@@ -212,3 +215,91 @@ class TestFluxComplet:
 
         assert [avis["llibre"] for avis in avisos_del_llibre(client_de(lectora))] == [esgotat.pk]
         assert llibres_en_espera(client_de(lectora)) == [amb_estoc.pk]
+
+
+def en_paral_lel(*funcions):
+    """Executa les funcions alhora, cadascuna amb la seva connexió, i en retorna el resultat o l'excepció."""
+    barrera = threading.Barrier(len(funcions))
+    resultats = [None] * len(funcions)
+
+    def executa(index, funcio):
+        try:
+            barrera.wait()
+            resultats[index] = funcio()
+        except Exception as error:  # noqa: BLE001 - es comprova al test
+            resultats[index] = error
+        finally:
+            connection.close()
+
+    fils = [threading.Thread(target=executa, args=(i, f)) for i, f in enumerate(funcions)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
+
+
+def canvia_exemplars(id_exemplar, quantitat):
+    exemplar = ExemplarBiblioteca.objects.get(pk=id_exemplar)
+    serializer = ExemplarsCatalegSerializer(exemplar, data={"exemplars": quantitat})
+    serializer.is_valid(raise_exception=True)
+    return serializer.save()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestOperacionsAlhora:
+    def test_dues_devolucions_del_mateix_llibre_avisen_un_sol_cop(self):
+        biblioteca, llibre = crea_biblioteca(), crea_llibre()
+        ExemplarBiblioteca.objects.create(llibre=llibre, biblioteca=biblioteca, quantitat=0)
+        lectora = crea_usuari("lectora@example.com")
+        LlistaEspera.objects.create(usuari=lectora, llibre=llibre)
+        devolucions = [
+            programa_devolucio(usuari, [crea_prestec(usuari, biblioteca, llibre)], Devolucio.Tipus.BIBLIOTECA)
+            for usuari in (crea_usuari("a@example.com"), crea_usuari("b@example.com"))
+        ]
+
+        resultats = en_paral_lel(*(lambda d=d: rep_devolucio(d) for d in devolucions))
+
+        assert not [r for r in resultats if isinstance(r, Exception)]
+        assert ExemplarBiblioteca.objects.get(llibre=llibre).quantitat == 2
+        assert Notificacio.objects.filter(usuari=lectora, llibre=llibre).count() == 1
+        assert not LlistaEspera.objects.exists()
+
+    def test_dos_canvis_d_exemplars_alhora_avisen_un_sol_cop(self):
+        biblioteca, llibre = crea_biblioteca(), crea_llibre()
+        exemplar = ExemplarBiblioteca.objects.create(llibre=llibre, biblioteca=biblioteca, quantitat=0)
+        lectora = crea_usuari("lectora@example.com")
+        LlistaEspera.objects.create(usuari=lectora, llibre=llibre)
+
+        resultats = en_paral_lel(lambda: canvia_exemplars(exemplar.pk, 2), lambda: canvia_exemplars(exemplar.pk, 3))
+
+        assert not [r for r in resultats if isinstance(r, Exception)]
+        assert Notificacio.objects.filter(usuari=lectora, llibre=llibre).count() == 1
+
+    def test_una_devolucio_i_un_canvi_d_exemplars_alhora_avisen_un_sol_cop(self):
+        biblioteca, llibre = crea_biblioteca(), crea_llibre()
+        exemplar = ExemplarBiblioteca.objects.create(llibre=llibre, biblioteca=biblioteca, quantitat=0)
+        lectora, altre = crea_usuari("lectora@example.com"), crea_usuari("altre@example.com")
+        LlistaEspera.objects.create(usuari=lectora, llibre=llibre)
+        devolucio = programa_devolucio(altre, [crea_prestec(altre, biblioteca, llibre)], Devolucio.Tipus.BIBLIOTECA)
+
+        resultats = en_paral_lel(lambda: rep_devolucio(devolucio), lambda: canvia_exemplars(exemplar.pk, 2))
+
+        assert not [r for r in resultats if isinstance(r, Exception)]
+        assert Notificacio.objects.filter(usuari=lectora, llibre=llibre).count() == 1
+
+    def test_sortir_de_la_llista_mentre_arriba_l_avis(self):
+        biblioteca, llibre = crea_biblioteca(), crea_llibre()
+        exemplar = ExemplarBiblioteca.objects.create(llibre=llibre, biblioteca=biblioteca, quantitat=0)
+        lectora = crea_usuari("lectora@example.com")
+        LlistaEspera.objects.create(usuari=lectora, llibre=llibre)
+
+        resultats = en_paral_lel(
+            lambda: canvia_exemplars(exemplar.pk, 1),
+            lambda: client_de(lectora).delete(url_espera(llibre)).status_code,
+        )
+
+        assert not [r for r in resultats if isinstance(r, Exception)]
+        assert resultats[1] == 204
+        assert not LlistaEspera.objects.exists()
+        assert Notificacio.objects.filter(usuari=lectora, llibre=llibre).count() <= 1
