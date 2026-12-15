@@ -141,11 +141,12 @@ class CanviEstat(models.Model):
 
 
 class Notificacio(models.Model):
-    """Avís a l'usuari quan la seva comanda o la seva devolució canvien d'estat (US8, US9).
+    """Avís a l'usuari quan la seva comanda o la seva devolució canvien d'estat (US8, US9),
+    o quan un llibre de la seva llista d'espera torna a estar disponible (US30).
 
     Es crea a cada canvi d'estat, inclosa la confirmació de la comanda. El text
     es desa ja escrit, amb el nom del repartidor si n'hi ha. Cada notificació és
-    d'una comanda o d'una devolució, mai de totes dues.
+    d'una comanda, d'una devolució o d'un llibre, i només d'una de les tres.
     """
 
     usuari = models.ForeignKey(
@@ -167,6 +168,13 @@ class Notificacio(models.Model):
         blank=True,
         related_name="notificacions",
     )
+    llibre = models.ForeignKey(
+        "cataleg.Llibre",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="notificacions",
+    )
     text = models.TextField()
     llegida = models.BooleanField(default=False)
     creada = models.DateTimeField(auto_now_add=True)
@@ -178,10 +186,11 @@ class Notificacio(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(comanda__isnull=False, devolucio__isnull=True)
-                    | models.Q(comanda__isnull=True, devolucio__isnull=False)
+                    models.Q(comanda__isnull=False, devolucio__isnull=True, llibre__isnull=True)
+                    | models.Q(comanda__isnull=True, devolucio__isnull=False, llibre__isnull=True)
+                    | models.Q(comanda__isnull=True, devolucio__isnull=True, llibre__isnull=False)
                 ),
-                name="notificacio_d_una_comanda_o_d_una_devolucio",
+                name="notificacio_d_una_comanda_d_una_devolucio_o_d_un_llibre",
             ),
         ]
 
