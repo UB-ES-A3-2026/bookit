@@ -283,3 +283,31 @@ Qualsevol canvi d'aquest document passa per pull request.
   - No es crea ni s'esborra cap entrada.
 - **Tipus**: error.
 - **Automatització**: pytest-django.
+
+## Matriu de traçabilitat
+
+| Criteri d'acceptació | Casos que el cobreixen | Cobertura |
+|---|---|---|
+| CA1: apuntar-se des de la fitxa i la cistella | CP-US30-01, CP-US30-02 | Cobert, la cistella pendent de la T5 |
+| CA2: avís quan torna l'estoc | CP-US30-03, CP-US30-04, CP-US30-05, CP-US30-06, CP-US30-08 | Cobert |
+| CA3: text i capçalera | CP-US30-07 | Cobert, la capçalera pendent de la T5 |
+| CA4: surt de la llista en ser avisat | CP-US30-03, CP-US30-04, CP-US30-05, CP-US30-08 | Cobert |
+| CA5: consultar la llista i sortir-ne | CP-US30-09, CP-US30-10 | Cobert, la pàgina pendent de la T6 |
+| CA6: només usuaris | CP-US30-11, CP-US30-12 | Cobert |
+
+Els casos de l'avís ja els cobreixen `backend/prestecs/test_avis_llista_espera.py`
+(US30-T1), i els de la consulta i els permisos,
+`backend/cataleg/test_meva_llista_espera.py` i
+`backend/cataleg/test_llista_espera_api.py` (US30-T2).
+
+## Decisions i abast
+
+- S'avisa tothom de la llista d'espera, no només el primer que s'hi va apuntar,
+  i no es reserva cap exemplar per a qui rep l'avís. Totes dues coses estan
+  pendents del Product Owner (dubtes de la issue de la US30).
+- L'avís és per llibre, no per biblioteca: un usuari de la llista rep l'avís de
+  la primera biblioteca on el llibre torna a estar disponible.
+- Les entrades de comptes que no són lectors actius no s'avisen ni s'esborren.
+  Des de la US30-T2 aquests comptes ja no s'hi poden apuntar.
+- L'avís només es mostra dins de l'aplicació, com la resta de notificacions
+  (decisió P9 de `docs/api-comandes.md`).
