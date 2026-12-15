@@ -179,3 +179,59 @@ class TestPagamentCorrecte:
         assert len(stripe_fals.devolucions) == 1
         assert estoc(llibre) == 2
 
+
+class TestPagamentQueNoAcaba:
+    def test_l_usuari_abandona_el_pagament(self, lector, biblioteca, llibre, stripe_fals):
+        pagament = inicia(lector, biblioteca, llibre)
+
+        avisa("checkout.session.expired", sessio_de(pagament), payment_status="unpaid", payment_intent=None)
+
+        estat = estat_de(lector, pagament)
+        assert estat["estat"] == "cancellat"
+        assert estat["motiu"] == MOTIU_CADUCADA
+        assert estat["comanda"] is None
+        assert lector.get(URL_COMANDES).json() == []
+        assert estoc(llibre) == 2
+        assert stripe_fals.devolucions == []
+
+    def test_despres_d_abandonar_pot_tornar_a_pagar(self, lector, biblioteca, llibre, stripe_fals):
+        primer = inicia(lector, biblioteca, llibre)
+        avisa("checkout.session.expired", sessio_de(primer), payment_status="unpaid", payment_intent=None)
+
+        segon = inicia(lector, biblioteca, llibre)
+        avisa("checkout.session.completed", sessio_de(segon))
+
+        assert estat_de(lector, primer)["estat"] == "cancellat"
+        assert estat_de(lector, segon)["estat"] == "pagat"
+        assert len(lector.get(URL_COMANDES).json()) == 1
+
+    def test_un_pagament_rebutjat_no_crea_la_comanda(self, lector, biblioteca, llibre, stripe_fals):
+        pagament = inicia(lector, biblioteca, llibre)
+        avisa("checkout.session.completed", sessio_de(pagament), payment_status="unpaid")
+
+        avisa("checkout.session.async_payment_failed", sessio_de(pagament), payment_status="unpaid")
+
+        estat = estat_de(lector, pagament)
+        assert estat["estat"] == "fallit"
+        assert estat["motiu"] == MOTIU_REBUTJAT
+        assert lector.get(URL_COMANDES).json() == []
+        assert estoc(llibre) == 2
+
+    def test_dos_lectors_paguen_l_ultim_exemplar(self, biblioteca, stripe_fals):
+        ultim = crea_llibre(biblioteca, quantitat=1)
+        primer = client_de(crea_usuari("primer@example.com"))
+        segon = client_de(crea_usuari("segon@example.com"))
+        pagament_primer = inicia(primer, biblioteca, ultim)
+        pagament_segon = inicia(segon, biblioteca, ultim)
+
+        avisa("checkout.session.completed", sessio_de(pagament_primer), payment_intent="pi_primer")
+        avisa("checkout.session.completed", sessio_de(pagament_segon), payment_intent="pi_segon")
+
+        assert estat_de(primer, pagament_primer)["estat"] == "pagat"
+        estat = estat_de(segon, pagament_segon)
+        assert estat["estat"] == "fallit"
+        assert estat["motiu"] == MOTIU_SENSE_ESTOC
+        assert segon.get(URL_COMANDES).json() == []
+        assert stripe_fals.devolucions == [{"payment_intent": "pi_segon"}]
+        assert estoc(ultim) == 0
+
