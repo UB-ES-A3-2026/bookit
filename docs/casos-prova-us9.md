@@ -349,11 +349,16 @@ document passa per pull request.
 |---|---|---|
 | CA1: programar des de cada llibre | CP-US9-01, CP-US9-03 | Cobert |
 | CA2: triar biblioteca o casa | CP-US9-01, CP-US9-02 | Cobert |
-| CA3: la biblioteca veu i rep la devolució | CP-US9-10, CP-US9-11, CP-US9-12 | Cobert, pendent de la T2 |
-| CA4: recollida a casa a la ruta del repartidor | CP-US9-13, CP-US9-14 | Cobert, pendent de la T3 |
-| CA5: es tanca el préstec i torna l'exemplar | CP-US9-11 | Cobert, pendent de la T2 |
+| CA3: la biblioteca veu i rep la devolució | CP-US9-10, CP-US9-11, CP-US9-12 | Cobert |
+| CA4: recollida a casa a la ruta del repartidor | CP-US9-13, CP-US9-14 | Cobert |
+| CA5: es tanca el préstec i torna l'exemplar | CP-US9-11 | Cobert |
 | CA6: no reprogramar i cancel·lar | CP-US9-07, CP-US9-08, CP-US9-09 | Cobert |
-| CA7: notificacions | CP-US9-15 | Cobert, parcialment pendent de la T2 i la T3 |
+| CA7: notificacions | CP-US9-15 | Cobert |
+
+Els casos marcats amb API són als tests del backend de `backend/prestecs/`
+(`test_programar_devolucio.py`, `test_rebre_devolucio.py`,
+`test_recollida_devolucio.py` i `test_flux_devolucio.py`), i els marcats amb E2E
+a `frontend/e2e/devolucio.spec.js`, amb l'API simulada.
 
 Aquests casos també cobreixen el criteri CA5 de la US19 ("Des de cada llibre es
 pot accedir a programar-ne la devolució"), que el document
@@ -371,6 +376,5 @@ pot accedir a programar-ne la devolució"), que el document
 - Quan una recollida falla, la devolució segueix programada. Com es torna a
   planificar està pendent del Product Owner, igual que per a les comandes (P6 de
   `docs/api-comandes.md`).
-- Les rutes dels endpoints de la biblioteca i de les parades de devolució es
-  fixaran al contracte (US9-T5); els missatges d'aquest document són els que
-  s'han d'implementar a la T2 i la T3.
+- Les rutes dels endpoints i els missatges són els del contracte
+  (`docs/api-prestecs.md` i `docs/api-repartidor.md`).
