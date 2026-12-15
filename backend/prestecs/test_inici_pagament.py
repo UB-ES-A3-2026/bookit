@@ -1,11 +1,10 @@
 """Tests de l'inici del pagament del cost d'enviament (US29-T2).
 
-Cap test crida Stripe: el client se substitueix per un de fals que recorda els
-paràmetres amb què s'ha creat la sessió.
+Cap test crida Stripe: la fixture `stripe_fals` (a `conftest.py`) substitueix el
+client per un de fals que recorda els paràmetres amb què s'ha creat la sessió.
 """
 
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 import stripe
@@ -13,6 +12,7 @@ from django.test import override_settings
 from rest_framework.test import APIClient
 
 from cataleg.models import ExemplarBiblioteca, Llibre
+from prestecs.conftest import CLAU_PROVA, URL_STRIPE
 from prestecs.models import Comanda, Pagament
 from prestecs.pagaments import PagamentNoDisponible, client_stripe, crea_sessio_pagament
 from usuaris.models import Biblioteca, Usuari
@@ -20,36 +20,6 @@ from usuaris.models import Biblioteca, Usuari
 pytestmark = pytest.mark.django_db
 
 URL = "/api/prestecs/pagaments/"
-CLAU_PROVA = "sk_test_clau_de_prova"
-URL_STRIPE = "https://checkout.stripe.com/c/pay/cs_test_123"
-
-
-class SessionsFalses:
-    def __init__(self, error=None):
-        self.error = error
-        self.parametres = []
-
-    def create(self, params):
-        self.parametres.append(params)
-        if self.error:
-            raise self.error
-        return SimpleNamespace(id=f"cs_test_{len(self.parametres)}", url=URL_STRIPE)
-
-
-@pytest.fixture
-def stripe_fals(monkeypatch, settings):
-    """Substitueix el client de Stripe i configura una clau de prova."""
-    settings.STRIPE_SECRET_KEY = CLAU_PROVA
-    sessions = SessionsFalses()
-    claus = []
-
-    def client(clau):
-        claus.append(clau)
-        return SimpleNamespace(v1=SimpleNamespace(checkout=SimpleNamespace(sessions=sessions)))
-
-    monkeypatch.setattr("prestecs.pagaments.stripe.StripeClient", client)
-    sessions.claus = claus
-    return sessions
 
 
 def crea_usuari(correu, rol=Usuari.Role.USUARI, adreca="C/ Major 1"):
@@ -166,7 +136,7 @@ class TestIniciCorrecte:
         assert parametres["client_reference_id"] == id_pagament
         assert parametres["metadata"] == {"pagament": id_pagament}
         assert parametres["success_url"] == (
-            "https://bookit.example.com/pagament/correcte?sessio={CHECKOUT_SESSION_ID}"
+            f"https://bookit.example.com/pagament/correcte?pagament={id_pagament}"
         )
         assert parametres["cancel_url"] == (
             f"https://bookit.example.com/pagament/cancellat?pagament={id_pagament}"

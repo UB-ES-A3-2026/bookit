@@ -3,6 +3,7 @@
 from django.urls import path
 
 from prestecs.views import (
+    AvisStripeView,
     CancellarComandaView,
     CompletarParadaView,
     ComandaLlestaView,
@@ -15,6 +16,7 @@ from prestecs.views import (
     NotificacionsLlegidesView,
     NotificacionsView,
     PagamentsView,
+    PagamentView,
     PrestecsView,
     RutaAvuiView,
 )
@@ -26,6 +28,8 @@ urlpatterns = [
     path("comandes/cost-enviament/", CostEnviamentView.as_view(), name="cost-enviament"),
     path("comandes/<int:pk>/cancellar/", CancellarComandaView.as_view(), name="cancellar-comanda"),
     path("pagaments/", PagamentsView.as_view(), name="pagaments"),
+    path("pagaments/webhook/", AvisStripeView.as_view(), name="webhook-stripe"),
+    path("pagaments/<int:pk>/", PagamentView.as_view(), name="pagament"),
     path("prestecs/", PrestecsView.as_view(), name="prestecs"),
     path("notificacions/", NotificacionsView.as_view(), name="notificacions"),
     path(

@@ -66,8 +66,15 @@ def client(lector):
 
 
 def confirma(client, biblioteca, llibres):
+    # Recollida a la biblioteca: les comandes a domicili es creen pagant (US29).
     return client.post(
-        URL, {"biblioteca": biblioteca.pk, "llibres": [llibre.pk for llibre in llibres]}, format="json"
+        URL,
+        {
+            "biblioteca": biblioteca.pk,
+            "llibres": [llibre.pk for llibre in llibres],
+            "tipus_lliurament": "recollida",
+        },
+        format="json",
     )
 
 

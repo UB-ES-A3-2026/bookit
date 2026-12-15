@@ -1,5 +1,6 @@
 """Operacions de les comandes que van més enllà d'un sol model."""
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -17,10 +18,25 @@ from prestecs.models import (
     Pagament,
     Prestec,
 )
-from prestecs.pagaments import PagamentNoDisponible, clau_de_prova, crea_sessio_pagament
+from prestecs.pagaments import (
+    PagamentNoDisponible,
+    clau_de_prova,
+    crea_sessio_pagament,
+    retorna_import,
+)
 from usuaris.geocodificacio import geocodifica_text
 
+logger = logging.getLogger(__name__)
+
 Estat = Comanda.Estat
+
+# Motius d'un pagament que no acaba en comanda (US29). Els veu l'usuari.
+MOTIU_SENSE_ESTOC_PAGAT = (
+    "Mentre pagaves s'han esgotat alguns dels llibres. No s'ha creat la comanda "
+    "i se't retornarà l'import."
+)
+MOTIU_SESSIO_CADUCADA = "El pagament no s'ha completat a temps i s'ha cancel·lat."
+MOTIU_PAGAMENT_REBUTJAT = "El pagament no s'ha pogut fer."
 
 # Text de la notificació segons l'estat al qual passa la comanda. Els de rebuda,
 # preparada, en camí i lliurada són literals dels criteris de la US8. El de la
@@ -103,7 +119,11 @@ def inicia_pagament(usuari, biblioteca, llibres, adreca_lliurament):
             adreca_lliurament=adreca_lliurament,
             cost_enviament=cost_enviament(Comanda.TipusLliurament.DOMICILI),
         )
-        pagament.llibres.set(llibres)
+        # Una fila per llibre i en el mateix ordre, perquè la comanda els tingui
+        # tal com els va triar l'usuari.
+        Pagament.llibres.through.objects.bulk_create(
+            Pagament.llibres.through(pagament=pagament, llibre=llibre) for llibre in llibres
+        )
 
     try:
         pagament.sessio_stripe, url = crea_sessio_pagament(pagament)
@@ -116,12 +136,87 @@ def inicia_pagament(usuari, biblioteca, llibres, adreca_lliurament):
     return pagament, url
 
 
+def confirma_pagament(id_sessio, id_pagament_stripe):
+    """Crea la comanda d'un pagament que Stripe ha cobrat (US29-T3).
+
+    Només actua sobre un pagament pendent: si Stripe repeteix l'avís, no es crea
+    cap comanda més. Si mentre l'usuari pagava s'ha esgotat algun llibre, no es
+    crea la comanda, el pagament queda fallit i es demana la devolució a Stripe.
+    Retorna el pagament, o None si cap no correspon a la sessió.
+    """
+    with transaction.atomic():
+        pagament = (
+            Pagament.objects.select_for_update()
+            .select_related("usuari", "biblioteca")
+            .filter(sessio_stripe=id_sessio)
+            .first()
+        )
+        if pagament is None or pagament.estat != Pagament.Estat.PENDENT:
+            return pagament
+
+        # Els llibres en l'ordre en què l'usuari els va triar.
+        llibres = [
+            linia.llibre
+            for linia in Pagament.llibres.through.objects.filter(pagament=pagament)
+            .select_related("llibre")
+            .order_by("pk")
+        ]
+        pagament.pagament_stripe = id_pagament_stripe or ""
+        try:
+            comanda = confirma_comanda(
+                pagament.usuari,
+                pagament.biblioteca,
+                llibres,
+                Comanda.TipusLliurament.DOMICILI,
+                pagament.adreca_lliurament,
+                cost=pagament.cost_enviament,
+            )
+        except LlibresSenseEstoc:
+            comanda = None
+            pagament.estat = Pagament.Estat.FALLIT
+            pagament.motiu = MOTIU_SENSE_ESTOC_PAGAT
+        else:
+            pagament.estat = Pagament.Estat.PAGAT
+            pagament.comanda = comanda
+        pagament.save()
+
+    if comanda is not None:
+        # Fora de la transacció: la geocodificació fa una petició i pot fallar.
+        desa_coordenades_lliurament(comanda)
+    elif pagament.pagament_stripe:
+        retorna_pagament(pagament)
+    return pagament
+
+
+def retorna_pagament(pagament):
+    """Demana a Stripe que retorni l'import d'un pagament i en desa la devolució.
+
+    Si Stripe no respon, el pagament queda sense devolució i es deixa constància
+    al registre perquè algú la faci des del tauler de Stripe.
+    """
+    try:
+        pagament.devolucio_stripe = retorna_import(pagament.pagament_stripe)
+    except PagamentNoDisponible as error:
+        logger.error("No s'ha pogut retornar l'import del pagament %s: %s", pagament.pk, error)
+        return False
+    pagament.save(update_fields=["devolucio_stripe", "actualitzat"])
+    return True
+
+
+def tanca_pagament(id_sessio, estat, motiu):
+    """Marca com a cancel·lat o fallit un pagament pendent que no s'ha cobrat."""
+    return Pagament.objects.filter(
+        sessio_stripe=id_sessio, estat=Pagament.Estat.PENDENT
+    ).update(estat=estat, motiu=motiu, actualitzat=timezone.now())
+
+
 def confirma_comanda(
     usuari,
     biblioteca,
     llibres,
     tipus_lliurament=Comanda.TipusLliurament.DOMICILI,
     adreca_lliurament="",
+    cost=None,
 ):
     """Crea la comanda i reserva un exemplar de cada llibre a la biblioteca.
 
@@ -145,7 +240,9 @@ def confirma_comanda(
             biblioteca=biblioteca,
             tipus_lliurament=tipus_lliurament,
             adreca_lliurament=adreca_lliurament,
-            cost_enviament=cost_enviament(tipus_lliurament),
+            # Si la comanda ve d'un pagament, el cost és el que s'ha cobrat, encara
+            # que la tarifa hagi canviat mentrestant.
+            cost_enviament=cost_enviament(tipus_lliurament) if cost is None else cost,
         )
         LiniaComanda.objects.bulk_create(
             LiniaComanda(comanda=comanda, llibre=llibre) for llibre in llibres

@@ -153,6 +153,9 @@ COST_ENVIAMENT_DOMICILI = Decimal(env.str("COST_ENVIAMENT_DOMICILI", default="2.
 # Clau secreta de Stripe per cobrar el cost d'enviament (US29). Només s'accepten
 # claus de prova (`sk_test_...`); sense clau, el pagament no està disponible.
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
+# Secret de signatura del webhook de Stripe (`whsec_...`). Sense secret, el backend
+# rebutja tots els avisos de Stripe.
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
 
 # Minuts que es reserven a un repartidor per cada lliurament (US14). Pendent de
 # confirmar amb el Product Owner.
