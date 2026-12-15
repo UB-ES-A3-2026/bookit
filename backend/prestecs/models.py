@@ -370,6 +370,9 @@ class Pagament(models.Model):
     motiu = models.TextField(blank=True, default="")
     # Identificador de la sessió de Stripe Checkout. És buit si no s'ha pogut crear.
     sessio_stripe = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    # Identificadors del cobrament i de la devolució a Stripe, quan n'hi ha.
+    pagament_stripe = models.CharField(max_length=255, blank=True, default="")
+    devolucio_stripe = models.CharField(max_length=255, blank=True, default="")
     comanda = models.OneToOneField(
         Comanda,
         on_delete=models.SET_NULL,

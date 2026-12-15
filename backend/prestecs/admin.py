@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from prestecs.models import CanviEstat, Comanda, LiniaComanda, Notificacio, Prestec
+from prestecs.models import CanviEstat, Comanda, LiniaComanda, Notificacio, Pagament, Prestec
 
 
 class LiniaComandaInline(admin.TabularInline):
@@ -48,3 +48,19 @@ class PrestecAdmin(admin.ModelAdmin):
     list_display = ("llibre", "usuari", "biblioteca", "data_inici", "data_limit", "data_devolucio")
     list_filter = ("biblioteca",)
     search_fields = ("llibre__titol", "usuari__name", "usuari__email")
+
+
+@admin.register(Pagament)
+class PagamentAdmin(admin.ModelAdmin):
+    """Pagaments de l'enviament (US29). Només es consulten: els canvia Stripe."""
+
+    list_display = ("id", "usuari", "biblioteca", "cost_enviament", "estat", "comanda", "creat")
+    list_filter = ("estat",)
+    search_fields = ("usuari__name", "usuari__email", "sessio_stripe", "pagament_stripe")
+    readonly_fields = [camp.name for camp in Pagament._meta.fields] + ["llibres"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

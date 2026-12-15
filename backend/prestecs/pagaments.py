@@ -12,6 +12,10 @@ RUTA_PAGAMENT_CORRECTE = "/pagament/correcte"
 RUTA_PAGAMENT_CANCELLAT = "/pagament/cancellat"
 
 
+class AvisNoValid(Exception):
+    """L'avís no ve de Stripe: falta el secret, la signatura o el cos no és vàlid."""
+
+
 class PagamentNoDisponible(Exception):
     """No es pot crear el pagament: falta la clau de prova o Stripe ha fallat."""
 
@@ -53,8 +57,7 @@ def crea_sessio_pagament(pagament):
         "client_reference_id": str(pagament.pk),
         "metadata": {"pagament": str(pagament.pk)},
         "success_url": (
-            f"{settings.FRONTEND_URL}{RUTA_PAGAMENT_CORRECTE}"
-            "?sessio={CHECKOUT_SESSION_ID}"
+            f"{settings.FRONTEND_URL}{RUTA_PAGAMENT_CORRECTE}?pagament={pagament.pk}"
         ),
         "cancel_url": (
             f"{settings.FRONTEND_URL}{RUTA_PAGAMENT_CANCELLAT}?pagament={pagament.pk}"
@@ -65,3 +68,30 @@ def crea_sessio_pagament(pagament):
     except stripe.StripeError as error:
         raise PagamentNoDisponible(str(error)) from error
     return sessio.id, sessio.url
+
+
+def verifica_avis(cos, signatura):
+    """Comprova que un avís del webhook l'ha enviat Stripe i en retorna l'esdeveniment.
+
+    Stripe signa cada avís amb el secret del webhook. Sense aquesta comprovació,
+    qualsevol podria fer passar un pagament per cobrat.
+    """
+    secret = settings.STRIPE_WEBHOOK_SECRET
+    if not secret.startswith("whsec_") or not signatura:
+        raise AvisNoValid("Falta el secret del webhook o la signatura.")
+    try:
+        avis = stripe.Webhook.construct_event(cos, signatura, secret)
+    except (ValueError, stripe.SignatureVerificationError) as error:
+        raise AvisNoValid(str(error)) from error
+    # Els objectes de Stripe no es fan servir com a diccionaris; el contingut sí.
+    return avis.to_dict()
+
+
+def retorna_import(id_pagament_stripe):
+    """Demana a Stripe la devolució completa d'un pagament i en retorna l'identificador."""
+    client = client_stripe()
+    try:
+        devolucio = client.v1.refunds.create(params={"payment_intent": id_pagament_stripe})
+    except stripe.StripeError as error:
+        raise PagamentNoDisponible(str(error)) from error
+    return devolucio.id
