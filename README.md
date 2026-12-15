@@ -435,8 +435,12 @@ Variables del Render Web Service del backend. `<backend>` i `<frontend>` són el
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Login i clau SMTP del proveïdor de correu |
 | `EMAIL_USE_TLS` | `True` |
 | `DEFAULT_FROM_EMAIL` | Remitent verificat al proveïdor, p. ex. `bookit <adreça@exemple.cat>` |
+| `STRIPE_SECRET_KEY` | Clau secreta del sandbox de Stripe (`sk_test_...`), només al backend |
+| `STRIPE_WEBHOOK_SECRET` | Secret de signatura del webhook de prova (`whsec_...`), només al backend |
 
 Amb `DJANGO_DEBUG=False`, les cookies segures, la redirecció a HTTPS, HSTS i `POSTGRES_SSLMODE=require` s'activen sols. Si s'afegeix un domini propi, cal afegir-lo a les variables de domini.
+
+Per a US29, creeu o seleccioneu el sandbox de Stripe, copieu-ne la clau `sk_test_...` i afegiu-la al `.env` local i a les variables del Render Web Service del backend. Tot el flux d'US29 s'ha de mantenir en mode de prova: els pagaments són simulats, no mouen diners i no generen comissions de processament. Quan el backend defineixi la ruta del webhook, configureu-hi l'endpoint de prova a Stripe i afegiu el seu secret `whsec_...` a Render. No configureu claus `sk_live_...` ni `pk_live_...`, ni deseu claus reals al repositori.
 
 ### Pendent
 
