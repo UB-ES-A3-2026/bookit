@@ -5,6 +5,7 @@ import LayoutCompte from "../components/LayoutCompte.vue";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
 import { confirmaComanda, obtenirCostosLliurament } from "../services/prestecs.js";
+import { useLlistaEspera } from "../utils/llistaEspera.js";
 
 const router = useRouter();
 const comanda = useComandaStore();
@@ -18,7 +19,8 @@ const missatgeEstoc =
 const enviant = ref(false);
 const missatgeError = ref("");
 const idsSenseEstoc = ref([]);
-const apuntatsEspera = ref([]);
+// Llista d'espera dels llibres sense estoc (US30-T5).
+const llistaEspera = useLlistaEspera();
 
 // Tipus de lliurament i cost d'enviament (US7).
 const tipus = ref("domicili");
@@ -104,12 +106,6 @@ async function confirma() {
   }
 }
 
-function apuntaAEspera(llibre) {
-  if (!apuntatsEspera.value.includes(llibre.id)) {
-    apuntatsEspera.value.push(llibre.id);
-  }
-}
-
 onMounted(carregaCostos);
 </script>
 
@@ -170,15 +166,17 @@ onMounted(carregaCostos);
                   <button
                     type="button"
                     class="wait-button"
-                    :disabled="apuntatsEspera.includes(llibre.id)"
-                    @click="apuntaAEspera(llibre)"
+                    :disabled="llistaEspera.desactivat(llibre.id)"
+                    @click="llistaEspera.apunta(llibre.id)"
                   >
-                    {{
-                      apuntatsEspera.includes(llibre.id)
-                        ? "Apuntat a la llista d'espera"
-                        : "Apuntar-me a la llista d'espera"
-                    }}
+                    {{ llistaEspera.textBoto(llibre.id) }}
                   </button>
+                  <p v-if="llistaEspera.missatges.value[llibre.id]" class="espera-confirmacio" role="status">
+                    {{ llistaEspera.missatges.value[llibre.id] }}
+                  </p>
+                  <p v-if="llistaEspera.errors.value[llibre.id]" class="espera-error" role="alert">
+                    {{ llistaEspera.errors.value[llibre.id] }}
+                  </p>
                 </div>
               </div>
 
@@ -338,6 +336,15 @@ onMounted(carregaCostos);
   color: #68705f;
   border-color: #9da48f;
   cursor: default;
+}
+
+.estoc-error .espera-confirmacio {
+  color: #2f5d2a;
+}
+
+.estoc-error .espera-error {
+  color: #870000;
+  font-weight: 700;
 }
 
 .llista-comanda {
