@@ -14,6 +14,7 @@ from prestecs.views import (
     NotificacioLlegidaView,
     NotificacionsLlegidesView,
     NotificacionsView,
+    PagamentsView,
     PrestecsView,
     RutaAvuiView,
 )
@@ -24,6 +25,7 @@ urlpatterns = [
     path("comandes/", ComandesView.as_view(), name="comandes"),
     path("comandes/cost-enviament/", CostEnviamentView.as_view(), name="cost-enviament"),
     path("comandes/<int:pk>/cancellar/", CancellarComandaView.as_view(), name="cancellar-comanda"),
+    path("pagaments/", PagamentsView.as_view(), name="pagaments"),
     path("prestecs/", PrestecsView.as_view(), name="prestecs"),
     path("notificacions/", NotificacionsView.as_view(), name="notificacions"),
     path(
