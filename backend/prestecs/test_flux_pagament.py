@@ -235,3 +235,49 @@ class TestPagamentQueNoAcaba:
         assert stripe_fals.devolucions == [{"payment_intent": "pi_segon"}]
         assert estoc(ultim) == 0
 
+
+class TestRecollidesSensePagament:
+    def test_una_recollida_no_passa_per_stripe(self, lector, biblioteca, llibre, stripe_fals):
+        resposta = lector.post(
+            URL_COMANDES,
+            {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "recollida"},
+            format="json",
+        )
+
+        assert resposta.status_code == 201
+        assert resposta.json()["tipus_lliurament"] == "recollida"
+        assert stripe_fals.parametres == []
+        assert not Pagament.objects.exists()
+
+    def test_sense_stripe_configurat_les_recollides_funcionen(self, lector, biblioteca, llibre, settings):
+        settings.STRIPE_SECRET_KEY = ""
+
+        recollida = lector.post(
+            URL_COMANDES,
+            {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "recollida"},
+            format="json",
+        )
+        domicili = lector.post(
+            URL_COMANDES,
+            {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "domicili"},
+            format="json",
+        )
+        pagament = lector.post(URL_PAGAMENTS, {"biblioteca": biblioteca.pk, "llibres": [llibre.pk]}, format="json")
+
+        assert recollida.status_code == 201
+        assert domicili.status_code == 400
+        assert pagament.status_code == 503
+        assert Comanda.objects.count() == 1
+
+    def test_cancel_lar_una_recollida_no_retorna_res(self, lector, biblioteca, llibre, stripe_fals):
+        comanda = lector.post(
+            URL_COMANDES,
+            {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "recollida"},
+            format="json",
+        ).json()
+
+        resposta = lector.post(f"{URL_COMANDES}{comanda['id']}/cancellar/")
+
+        assert resposta.status_code == 200
+        assert stripe_fals.devolucions == []
+        assert estoc(llibre) == 2
