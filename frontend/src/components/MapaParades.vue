@@ -19,6 +19,9 @@ const props = defineProps({
   llocDe: { type: Function, required: true },
   // Noms dels tipus de parada ("Recollida", "Lliurament").
   tipus: { type: Object, required: true },
+  // Opcional: nom de cada parada quan no n'hi ha prou amb el tipus (p. ex. les
+  // devolucions de la US9, "Recollida a casa").
+  nomDe: { type: Function, default: null },
 });
 
 const contenidor = ref(null);
@@ -60,6 +63,9 @@ const avis = computed(() => {
 });
 
 function nomTipus(parada) {
+  if (props.nomDe) {
+    return props.nomDe(parada);
+  }
   return props.tipus[parada.tipus] ?? parada.tipus;
 }
 
