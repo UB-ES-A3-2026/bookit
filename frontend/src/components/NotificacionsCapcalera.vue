@@ -214,7 +214,8 @@ onUnmounted(() => {
           >
             <p class="text">{{ notificacio.text }}</p>
             <p class="detall">
-              Comanda {{ notificacio.comanda }} ·
+              <!-- Una notificació és d'una comanda o, des de la US9, d'una devolució. -->
+              {{ notificacio.devolucio ? `Devolució ${notificacio.devolucio}` : `Comanda ${notificacio.comanda}` }} ·
               {{ formataMoment(notificacio.creada) }}
             </p>
             <button
