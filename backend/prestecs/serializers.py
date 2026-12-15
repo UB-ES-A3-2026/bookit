@@ -404,3 +404,24 @@ class ParadaFallidaSerializer(serializers.Serializer):
     completada_el = serializers.DateTimeField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
     devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
+
+
+class DevolucioBibliotecaSerializer(DevolucioSerializer):
+    """Devolució tal com la veu la biblioteca: també diu de quin usuari és (US9-T2)."""
+
+    usuari = serializers.SerializerMethodField()
+
+    class Meta(DevolucioSerializer.Meta):
+        fields = (
+            "id",
+            "estat",
+            "tipus",
+            "usuari",
+            "biblioteca",
+            "prestecs",
+            "adreca_recollida",
+            "creada",
+        )
+
+    def get_usuari(self, devolucio):
+        return {"id": devolucio.usuari_id, "nom": devolucio.usuari.name}

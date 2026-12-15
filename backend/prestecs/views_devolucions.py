@@ -8,19 +8,29 @@ repartidor.
 from rest_framework import generics, status
 from rest_framework.response import Response
 
+from cataleg.permisos import EsBibliotecaActiva
 from prestecs.devolucions import (
     DevolucioNoCancellable,
+    DevolucioNoRebible,
     PrestecsJaProgramats,
     cancella_devolucio,
     programa_devolucio,
+    rep_devolucio,
 )
 from prestecs.models import Devolucio
 from prestecs.permisos import EsUsuariActiu
-from prestecs.serializers import DevolucioSerializer, ProgramacioDevolucioSerializer
+from prestecs.serializers import (
+    DevolucioBibliotecaSerializer,
+    DevolucioSerializer,
+    ProgramacioDevolucioSerializer,
+)
 
 JA_PROGRAMAT = "Algun dels llibres ja té la devolució programada."
 DEVOLUCIO_JA_CANCELLADA = "Aquesta devolució ja està cancel·lada."
 DEVOLUCIO_JA_RECOLLIDA = "Els llibres ja s'han recollit i la devolució no es pot cancel·lar."
+DEVOLUCIO_CANCELLADA = "Aquesta devolució està cancel·lada."
+DEVOLUCIO_JA_REBUDA = "Aquesta devolució ja s'ha rebut."
+ENCARA_NO_RECOLLIDA = "El repartidor encara no ha recollit els llibres."
 
 
 class DevolucionsView(generics.GenericAPIView):
@@ -77,3 +87,60 @@ class CancellarDevolucioView(generics.GenericAPIView):
             )
             return Response({"detail": missatge}, status=status.HTTP_409_CONFLICT)
         return Response(DevolucioSerializer(devolucio).data)
+
+
+class DevolucionsBibliotecaView(generics.ListAPIView):
+    """Devolucions que han d'arribar a la biblioteca autenticada (US9-T2).
+
+    Són les programades i les que el repartidor ja ha recollit, de la més antiga a
+    la més nova. Les cancel·lades i les ja rebudes no hi surten.
+    """
+
+    serializer_class = DevolucioBibliotecaSerializer
+    permission_classes = [EsBibliotecaActiva]
+    pagination_class = None
+
+    def get_queryset(self):
+        return (
+            Devolucio.objects.filter(
+                biblioteca=self.request.user, estat__in=Devolucio.ESTATS_ACTIUS
+            )
+            .select_related("usuari", "biblioteca__biblioteca")
+            .prefetch_related("prestecs__llibre")
+            .order_by("creada", "id")
+        )
+
+
+class DevolucioRebudaView(generics.GenericAPIView):
+    """La biblioteca marca que ha rebut els llibres d'una devolució seva (US9-T2).
+
+    Es tanquen els préstecs, els exemplars tornen a l'estoc i l'usuari en rep l'avís.
+    """
+
+    permission_classes = [EsBibliotecaActiva]
+
+    def get_queryset(self):
+        # Una devolució d'una altra biblioteca rep el mateix 404 que una que no existeix.
+        return Devolucio.objects.filter(biblioteca=self.request.user).select_related(
+            "usuari", "biblioteca__biblioteca"
+        )
+
+    def post(self, request, pk):
+        devolucio = self.get_object()
+        try:
+            rep_devolucio(devolucio)
+        except DevolucioNoRebible as error:
+            return Response(
+                {"detail": missatge_no_rebible(error.estat_actual)},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(DevolucioBibliotecaSerializer(devolucio).data)
+
+
+def missatge_no_rebible(estat_actual):
+    if estat_actual == Devolucio.Estat.CANCELLADA:
+        return DEVOLUCIO_CANCELLADA
+    if estat_actual == Devolucio.Estat.REBUDA:
+        return DEVOLUCIO_JA_REBUDA
+    # Programada, però és una recollida a casa que encara no s'ha fet.
+    return ENCARA_NO_RECOLLIDA
