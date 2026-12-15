@@ -352,6 +352,8 @@ class Pagament(models.Model):
         PAGAT = "pagat", "Pagat"
         FALLIT = "fallit", "Fallit"
         CANCELLAT = "cancellat", "Cancel·lat"
+        # S'havia cobrat i s'ha retornat l'import perquè s'ha cancel·lat la comanda.
+        RETORNAT = "retornat", "Retornat"
 
     usuari = models.ForeignKey(
         settings.AUTH_USER_MODEL,
