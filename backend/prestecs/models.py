@@ -255,9 +255,21 @@ class Parada(models.Model):
         on_delete=models.CASCADE,
         related_name="parades",
     )
+    # Una parada és d'una comanda o d'una devolució recollida a casa (US9), mai de
+    # totes dues. En una devolució, la recollida és a casa de l'usuari i el
+    # lliurament, a la biblioteca.
     comanda = models.ForeignKey(
         Comanda,
         on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="parades",
+    )
+    devolucio = models.ForeignKey(
+        "Devolucio",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="parades",
     )
     tipus = models.CharField(
@@ -294,10 +306,35 @@ class Parada(models.Model):
                 fields=["ruta", "comanda", "tipus"],
                 name="una_parada_per_comanda_tipus_i_ruta",
             ),
+            models.UniqueConstraint(
+                fields=["ruta", "devolucio", "tipus"],
+                condition=models.Q(devolucio__isnull=False),
+                name="una_parada_per_devolucio_tipus_i_ruta",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(comanda__isnull=False, devolucio__isnull=True)
+                    | models.Q(comanda__isnull=True, devolucio__isnull=False)
+                ),
+                name="parada_d_una_comanda_o_d_una_devolucio",
+            ),
         ]
 
     def __str__(self):
+        if self.devolucio_id is not None:
+            return f"{self.get_tipus_display()} - devolució {self.devolucio_id} ({self.ordre})"
         return f"{self.get_tipus_display()} - comanda {self.comanda_id} ({self.ordre})"
+
+    @property
+    def es_devolucio(self):
+        return self.devolucio_id is not None
+
+    @property
+    def hora_prevista(self):
+        """Hora de la franja assignada a la comanda o a la devolució, per ordenar la ruta."""
+        if self.es_devolucio:
+            return self.devolucio.hora_inici_recollida
+        return self.comanda.hora_inici_lliurament
 
 
 class Prestec(models.Model):
@@ -397,6 +434,35 @@ class Devolucio(models.Model):
     estat = models.CharField(max_length=10, choices=Estat.choices, default=Estat.PROGRAMADA)
     # Només per a la recollida a casa.
     adreca_recollida = models.TextField(blank=True, default="")
+    # Ubicació de `adreca_recollida` per al mapa de la ruta. Buida si no s'ha pogut
+    # geocodificar: la parada surt a la llista, però no al mapa.
+    latitud_recollida = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitud_recollida = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+    # Repartidor i franja de la recollida a casa (US9-T3), com en una comanda a
+    # domicili. Buits mentre no s'ha trobat cap forat.
+    repartidor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        limit_choices_to={"role": "repartidor"},
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="devolucions_assignades",
+    )
+    data_recollida = models.DateField(null=True, blank=True)
+    hora_inici_recollida = models.TimeField(null=True, blank=True)
+    hora_fi_recollida = models.TimeField(null=True, blank=True)
     creada = models.DateTimeField(auto_now_add=True)
 
     class Meta:
