@@ -52,6 +52,21 @@ function llocParada(parada) {
   return parada.adreca?.text || "Adreça no disponible";
 }
 
+// Una coordenada vàlida és un número finit; l'API la pot enviar com a número
+// o com a text, i `null` quan no se'n té.
+function esCoordenada(valor) {
+  return valor !== null && valor !== undefined && valor !== "" && Number.isFinite(Number(valor));
+}
+
+// Una recollida es situa al mapa al punt de la biblioteca (US28). Si la
+// biblioteca no té coordenades, la parada no hi surt i a la llista s'avisa.
+function recollidaSenseUbicacio(parada) {
+  return (
+    parada.tipus === "recollida" &&
+    !(esCoordenada(parada.adreca?.latitud) && esCoordenada(parada.adreca?.longitud))
+  );
+}
+
 // Una parada sense `estat_parada` es tracta com a pendent.
 function estaPendent(parada) {
   return (parada.estat_parada ?? "pendent") === "pendent";
@@ -254,6 +269,13 @@ onMounted(carregaRuta);
               </div>
 
               <p class="lloc">{{ llocParada(parada) }}</p>
+              <p
+                v-if="recollidaSenseUbicacio(parada)"
+                class="avis-sense-ubicacio"
+                role="note"
+              >
+                Aquesta biblioteca no surt al mapa perquè no en tenim la ubicació.
+              </p>
 
               <ul class="llibres" :aria-label="`Llibres de la parada ${parada.ordre}`">
                 <li v-for="llibre in parada.llibres" :key="llibre.id">
@@ -503,6 +525,16 @@ h1 {
   margin: 0.5rem 0 0.75rem;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.avis-sense-ubicacio {
+  margin: -0.25rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e6d3a8;
+  border-radius: 0.55rem;
+  color: #5c4a1f;
+  background: #fbf3df;
+  font-size: 0.9rem;
 }
 
 .llibres {
