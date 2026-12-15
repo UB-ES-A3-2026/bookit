@@ -56,12 +56,15 @@ from usuaris.permisos import EsRepartidorValidat
 JA_HA_SORTIT = "Aquesta comanda ja ha sortit i no es pot cancel·lar"
 JA_CANCELLADA = "Aquesta comanda ja està cancel·lada."
 PAGAMENT_NO_DISPONIBLE = "Ara mateix no es pot pagar. Torna-ho a provar d'aquí a una estona."
+PAGAMENT_OBLIGATORI = "Per demanar una comanda a domicili, primer has de pagar l'enviament."
 
 
 class ComandesView(generics.GenericAPIView):
     """Comandes de l'usuari autenticat. Contracte a `docs/api-comandes.md`.
 
     GET les llista amb el seu estat (US8-T3) i POST en confirma una de nova (US6-T2).
+    Des de la US29, POST només crea comandes de recollida: les comandes a domicili
+    es paguen a `pagaments/` i les crea el webhook de Stripe quan s'han cobrat.
     """
 
     serializer_class = ConfirmacioComandaSerializer
@@ -79,8 +82,16 @@ class ComandesView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        dades = serializer.validated_data
+        # Les comandes a domicili només es creen pagant (US29): les crea el webhook
+        # de Stripe quan el pagament s'ha cobrat.
+        if dades["tipus_lliurament"] == Comanda.TipusLliurament.DOMICILI:
+            return Response(
+                {"tipus_lliurament": [PAGAMENT_OBLIGATORI]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
-            dades = serializer.validated_data
             comanda = confirma_comanda(
                 request.user,
                 dades["biblioteca"],

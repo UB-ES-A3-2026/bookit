@@ -81,6 +81,19 @@ def confirma(lector, biblioteca, llibre, **dades):
     )
 
 
+@pytest.fixture
+def paga(paga_comanda):
+    """Demana una comanda a domicili pagant l'enviament (US29) i en retorna la comanda."""
+
+    def demana(lector, biblioteca, llibre, **dades):
+        client = APIClient()
+        client.force_authenticate(lector)
+        resultat = paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk], **dades)
+        return Comanda.objects.get(pk=resultat["id"])
+
+    return demana
+
+
 def comanda_de(lector, biblioteca, **camps):
     return Comanda.objects.create(usuari=lector, biblioteca=biblioteca, **camps)
 
@@ -144,41 +157,35 @@ def test_geocodifica_adreca_continua_fent_la_mateixa_consulta(monkeypatch):
 
 
 def test_confirmar_una_comanda_a_domicili_en_desa_les_coordenades(
-    lector, biblioteca, llibre, geocodificador
+    lector, biblioteca, llibre, geocodificador, paga
 ):
-    resposta = confirma(lector, biblioteca, llibre, adreca_lliurament="C/ Mallorca 401, Barcelona")
+    comanda = paga(lector, biblioteca, llibre, adreca_lliurament="C/ Mallorca 401, Barcelona")
 
-    assert resposta.status_code == status.HTTP_201_CREATED
-    comanda = Comanda.objects.get(pk=resposta.data["id"])
     assert (comanda.latitud_lliurament, comanda.longitud_lliurament) == UBICACIO
     assert geocodificador.consultes == ["C/ Mallorca 401, Barcelona, Catalunya, Espanya"]
 
 
-def test_sense_adreca_geocodifica_la_del_perfil(lector, biblioteca, llibre, geocodificador):
-    resposta = confirma(lector, biblioteca, llibre)
+def test_sense_adreca_geocodifica_la_del_perfil(lector, biblioteca, llibre, geocodificador, paga):
+    paga(lector, biblioteca, llibre)
 
-    assert resposta.status_code == status.HTTP_201_CREATED
     assert geocodificador.consultes == ["C/ Major 1, Catalunya, Espanya"]
 
 
 def test_si_el_geocodificador_falla_la_comanda_es_crea_sense_coordenades(
-    lector, biblioteca, llibre, geocodificador
+    lector, biblioteca, llibre, geocodificador, paga
 ):
     geocodificador.resultat = None
 
-    resposta = confirma(lector, biblioteca, llibre, adreca_lliurament="Adreça inventada 999")
+    comanda = paga(lector, biblioteca, llibre, adreca_lliurament="Adreça inventada 999")
 
-    assert resposta.status_code == status.HTTP_201_CREATED
-    comanda = Comanda.objects.get(pk=resposta.data["id"])
     assert comanda.latitud_lliurament is None
     assert comanda.longitud_lliurament is None
 
 
-def test_sense_xarxa_la_comanda_es_crea_sense_coordenades(lector, biblioteca, llibre):
-    resposta = confirma(lector, biblioteca, llibre, adreca_lliurament="C/ Mallorca 401, Barcelona")
+def test_sense_xarxa_la_comanda_es_crea_sense_coordenades(lector, biblioteca, llibre, paga):
+    comanda = paga(lector, biblioteca, llibre, adreca_lliurament="C/ Mallorca 401, Barcelona")
 
-    assert resposta.status_code == status.HTTP_201_CREATED
-    assert Comanda.objects.get(pk=resposta.data["id"]).latitud_lliurament is None
+    assert comanda.latitud_lliurament is None
 
 
 def test_la_recollida_a_la_biblioteca_no_es_geocodifica(lector, biblioteca, llibre, geocodificador):
