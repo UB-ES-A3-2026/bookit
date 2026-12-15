@@ -6,6 +6,7 @@ import NotificacionsCapcalera from "../components/NotificacionsCapcalera.vue";
 import logoImage from "../assets/bookit-logo.jpg";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
+import { useLlistaEspera } from "../utils/llistaEspera.js";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -24,7 +25,10 @@ const hiHaSeguent = ref(false);
 const hiHaAnterior = ref(false);
 const carregant = ref(false);
 const error = ref("");
-const apuntatsEspera = ref([]);
+// Llista d'espera dels llibres sense estoc (US30-T5). Només els usuaris lectors
+// s'hi poden apuntar; sense sessió, el botó porta a iniciar-la.
+const llistaEspera = useLlistaEspera();
+const potApuntarSe = computed(() => !sessio.autenticat || sessio.rol === "usuari");
 
 const textTotal = computed(() =>
   total.value === 1 ? "1 resultat" : `${total.value} resultats`,
@@ -101,9 +105,11 @@ function afegeixALaComanda(llibre) {
 }
 
 function apuntaAEspera(llibre) {
-  if (!apuntatsEspera.value.includes(llibre.id)) {
-    apuntatsEspera.value.push(llibre.id);
+  if (!sessio.autenticat) {
+    router.push({ name: "inici-sessio" });
+    return;
   }
+  llistaEspera.apunta(llibre.id);
 }
 
 // Torna a cercar quan canvia el text o la pàgina de l'adreça.
@@ -174,20 +180,26 @@ watch(() => [textCercat.value, pagina.value], cerca, { immediate: true });
                 {{ llibre.disponible ? "Disponible" : "No disponible" }}
               </p>
               <p class="valoracions">{{ textValoracions(llibre) }}</p>
-              <p v-if="!llibre.disponible" class="stock-warning" role="alert">
+              <p v-if="!llibre.disponible && potApuntarSe" class="stock-warning" role="alert">
                 Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera
                 <button
                   type="button"
                   class="wait-button"
-                  :disabled="apuntatsEspera.includes(llibre.id)"
+                  :disabled="llistaEspera.desactivat(llibre.id)"
                   @click="apuntaAEspera(llibre)"
                 >
-                  {{
-                    apuntatsEspera.includes(llibre.id)
-                      ? "Apuntat a la llista d'espera"
-                      : "Apuntar-me a la llista d'espera"
-                  }}
+                  {{ llistaEspera.textBoto(llibre.id) }}
                 </button>
+              </p>
+              <p
+                v-if="llistaEspera.missatges.value[llibre.id]"
+                class="espera-confirmacio"
+                role="status"
+              >
+                {{ llistaEspera.missatges.value[llibre.id] }}
+              </p>
+              <p v-if="llistaEspera.errors.value[llibre.id]" class="espera-error" role="alert">
+                {{ llistaEspera.errors.value[llibre.id] }}
               </p>
               <button
                 type="button"
@@ -473,6 +485,17 @@ h1 {
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+.espera-confirmacio {
+  margin: 0;
+  color: #2f5d2a;
+}
+
+.espera-error {
+  margin: 0;
+  color: #870000;
+  font-weight: 700;
 }
 
 .wait-button:disabled {
