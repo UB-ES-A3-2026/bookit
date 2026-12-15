@@ -199,3 +199,16 @@ class BibliotecaAmbEstocSerializer(serializers.Serializer):
 class EntradaLlistaEsperaSerializer(serializers.Serializer):
     llibre = serializers.IntegerField(source="llibre_id", read_only=True)
     data_alta = serializers.DateTimeField(read_only=True)
+
+
+class LlibreLlistaEsperaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Llibre
+        fields = ("id", "titol", "autor", "portada")
+
+
+class MevaLlistaEsperaSerializer(serializers.Serializer):
+    """Un llibre de la llista d'espera de l'usuari (US30-T2)."""
+
+    llibre = LlibreLlistaEsperaSerializer(read_only=True)
+    data_alta = serializers.DateTimeField(read_only=True)
