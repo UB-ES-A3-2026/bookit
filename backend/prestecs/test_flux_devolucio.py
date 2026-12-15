@@ -5,14 +5,23 @@ camí sencer d'una devolució amb només crides a l'API (l'usuari, la biblioteca
 repartidor) i es comprova què passa quan dues operacions arriben alhora.
 """
 
+import threading
 from datetime import date, time, timedelta
 
 import pytest
+from django.db import connection
 from rest_framework.test import APIClient
 
 from cataleg.models import ExemplarBiblioteca, Llibre
-from prestecs.devolucions import programa_devolucio, rep_devolucio
-from prestecs.models import Comanda, Devolucio, LiniaComanda, Prestec
+from prestecs.devolucions import (
+    DevolucioNoCancellable,
+    DevolucioNoRebible,
+    PrestecsJaProgramats,
+    cancella_devolucio,
+    programa_devolucio,
+    rep_devolucio,
+)
+from prestecs.models import Comanda, Devolucio, LiniaComanda, Notificacio, Parada, Prestec
 from usuaris.models import Biblioteca, FranjaDisponibilitat, PerfilRepartidor, Usuari
 
 # El 22 de novembre de 2026 és diumenge: les recollides a casa van a dilluns.
@@ -242,3 +251,102 @@ class TestFluxRecollidaACasa:
         assert client_de(jordi).get(URL_RUTA).json() == []
         assert notificacions(usuari) == [TEXT_PROGRAMADA_BIBLIOTECA, TEXT_CANCELLADA, TEXT_PROGRAMADA_DOMICILI]
 
+
+def en_paral_lel(*funcions):
+    """Executa les funcions alhora, cadascuna amb la seva connexió, i en retorna el resultat o l'excepció."""
+    barrera = threading.Barrier(len(funcions))
+    resultats = [None] * len(funcions)
+
+    def executa(index, funcio):
+        try:
+            barrera.wait()
+            resultats[index] = funcio()
+        except Exception as error:  # noqa: BLE001 - es comprova al test
+            resultats[index] = error
+        finally:
+            connection.close()
+
+    fils = [threading.Thread(target=executa, args=(i, f)) for i, f in enumerate(funcions)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
+
+
+@pytest.mark.django_db(transaction=True)
+class TestOperacionsAlhora:
+    def test_dues_devolucions_del_mateix_llibre_alhora(self):
+        lector, biblioteca = crea_usuari("lector@example.com"), crea_biblioteca()
+        prestec = crea_prestec(lector, biblioteca)
+
+        resultats = en_paral_lel(
+            lambda: programa_devolucio(lector, [prestec], Devolucio.Tipus.BIBLIOTECA),
+            lambda: programa_devolucio(lector, [prestec], Devolucio.Tipus.BIBLIOTECA),
+        )
+
+        assert sorted(type(r).__name__ for r in resultats) == ["Devolucio", PrestecsJaProgramats.__name__]
+        assert Devolucio.objects.count() == 1
+
+    def test_la_biblioteca_la_rep_dues_vegades_alhora(self):
+        lector, biblioteca = crea_usuari("lector@example.com"), crea_biblioteca()
+        prestec = crea_prestec(lector, biblioteca)
+        devolucio = programa_devolucio(lector, [prestec], Devolucio.Tipus.BIBLIOTECA)
+
+        resultats = en_paral_lel(
+            lambda: rep_devolucio(Devolucio.objects.get(pk=devolucio.pk)),
+            lambda: rep_devolucio(Devolucio.objects.get(pk=devolucio.pk)),
+        )
+
+        assert sorted(type(r).__name__ for r in resultats) == ["Devolucio", DevolucioNoRebible.__name__]
+        assert ExemplarBiblioteca.objects.get(llibre=prestec.llibre).quantitat == 1
+        assert Notificacio.objects.filter(text=TEXT_REBUDA).count() == 1
+
+    def test_l_usuari_cancel_la_mentre_la_biblioteca_la_rep(self):
+        lector, biblioteca = crea_usuari("lector@example.com"), crea_biblioteca()
+        prestec = crea_prestec(lector, biblioteca)
+        devolucio = programa_devolucio(lector, [prestec], Devolucio.Tipus.BIBLIOTECA)
+
+        resultats = en_paral_lel(
+            lambda: cancella_devolucio(Devolucio.objects.get(pk=devolucio.pk)),
+            lambda: rep_devolucio(Devolucio.objects.get(pk=devolucio.pk)),
+        )
+
+        errors = [r for r in resultats if isinstance(r, (DevolucioNoCancellable, DevolucioNoRebible))]
+        assert len(errors) == 1
+        devolucio.refresh_from_db()
+        prestec.refresh_from_db()
+        estoc = ExemplarBiblioteca.objects.get(llibre=prestec.llibre).quantitat
+        if devolucio.estat == Devolucio.Estat.REBUDA:
+            assert (prestec.data_devolucio is not None, estoc) == (True, 1)
+        else:
+            assert devolucio.estat == Devolucio.Estat.CANCELLADA
+            assert (prestec.data_devolucio, estoc) == (None, 0)
+
+    def test_l_usuari_cancel_la_mentre_el_repartidor_la_recull(self, rellotge):
+        lector, biblioteca, jordi = crea_usuari("lector@example.com"), crea_biblioteca(), crea_repartidor()
+        prestec = crea_prestec(lector, biblioteca)
+        devolucio = programa_devolucio(lector, [prestec], Devolucio.Tipus.DOMICILI, "C/ Major 1")
+        recollida = Parada.objects.get(devolucio=devolucio, tipus=Parada.Tipus.RECOLLIDA)
+        from prestecs.serveis import ParadaAmbComandaInvalida, ParadaEnEstatTerminal, completa_parada
+
+        resultats = en_paral_lel(
+            lambda: cancella_devolucio(Devolucio.objects.get(pk=devolucio.pk)),
+            lambda: completa_parada(recollida),
+        )
+
+        # Abans hi havia un bloqueig mutu entre totes dues: ara una guanya i l'altra
+        # rep l'error de sempre (la parada ja cancel·lada o la devolució ja recollida).
+        errors = [
+            r
+            for r in resultats
+            if isinstance(r, (DevolucioNoCancellable, ParadaAmbComandaInvalida, ParadaEnEstatTerminal))
+        ]
+        assert len(errors) == 1
+        devolucio.refresh_from_db()
+        recollida.refresh_from_db()
+        if devolucio.estat == Devolucio.Estat.RECOLLIDA:
+            assert recollida.estat == Parada.Estat.COMPLETADA
+        else:
+            assert devolucio.estat == Devolucio.Estat.CANCELLADA
+            assert recollida.estat == Parada.Estat.CANCELLADA
