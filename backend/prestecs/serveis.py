@@ -9,7 +9,15 @@ from django.db.models import F
 from django.utils import timezone
 
 from cataleg.models import ExemplarBiblioteca
-from prestecs.models import CanviEstat, Comanda, LiniaComanda, Notificacio, Prestec
+from prestecs.models import (
+    CanviEstat,
+    Comanda,
+    LiniaComanda,
+    Notificacio,
+    Pagament,
+    Prestec,
+)
+from prestecs.pagaments import PagamentNoDisponible, clau_de_prova, crea_sessio_pagament
 from usuaris.geocodificacio import geocodifica_text
 
 Estat = Comanda.Estat
@@ -52,6 +60,62 @@ def cost_enviament(tipus_lliurament):
     return settings.COST_ENVIAMENT_DOMICILI
 
 
+def exemplars_amb_estoc(biblioteca, llibres, bloqueja=False):
+    """Retorna els exemplars dels llibres a la biblioteca, per id de llibre.
+
+    Si algun llibre no en té cap de disponible, llança `LlibresSenseEstoc`. Amb
+    `bloqueja`, les files queden bloquejades fins que acaba la transacció.
+    """
+    exemplars = ExemplarBiblioteca.objects.filter(biblioteca=biblioteca, llibre__in=llibres)
+    if bloqueja:
+        exemplars = exemplars.select_for_update()
+    # Sempre en el mateix ordre, perquè dues comandes amb els mateixos llibres
+    # no es bloquegin l'una a l'altra esperant-se mútuament.
+    exemplars = {exemplar.llibre_id: exemplar for exemplar in exemplars.order_by("llibre_id")}
+    sense_estoc = [
+        llibre.pk
+        for llibre in llibres
+        if llibre.pk not in exemplars or exemplars[llibre.pk].quantitat == 0
+    ]
+    if sense_estoc:
+        raise LlibresSenseEstoc(sense_estoc)
+    return exemplars
+
+
+def inicia_pagament(usuari, biblioteca, llibres, adreca_lliurament):
+    """Crea el pagament d'una comanda a domicili i la sessió de Stripe (US29-T2).
+
+    Comprova l'estoc perquè l'usuari no pagui una comanda que no es pot fer, però
+    no reserva cap exemplar: la comanda i la reserva es fan quan Stripe confirma
+    el pagament (T3). L'import és el cost d'enviament configurat.
+
+    Llança `LlibresSenseEstoc` si falta algun llibre i `PagamentNoDisponible` si
+    no hi ha clau de prova o Stripe falla. En aquest darrer cas, si el pagament ja
+    s'havia creat, queda com a fallit amb el motiu.
+    """
+    exemplars_amb_estoc(biblioteca, llibres)
+    clau_de_prova()
+
+    with transaction.atomic():
+        pagament = Pagament.objects.create(
+            usuari=usuari,
+            biblioteca=biblioteca,
+            adreca_lliurament=adreca_lliurament,
+            cost_enviament=cost_enviament(Comanda.TipusLliurament.DOMICILI),
+        )
+        pagament.llibres.set(llibres)
+
+    try:
+        pagament.sessio_stripe, url = crea_sessio_pagament(pagament)
+    except PagamentNoDisponible as error:
+        pagament.estat = Pagament.Estat.FALLIT
+        pagament.motiu = str(error)
+        pagament.save(update_fields=["estat", "motiu", "actualitzat"])
+        raise
+    pagament.save(update_fields=["sessio_stripe", "actualitzat"])
+    return pagament, url
+
+
 def confirma_comanda(
     usuari,
     biblioteca,
@@ -70,21 +134,7 @@ def confirma_comanda(
     llibre, la segona espera que acabi la primera i ja el troba esgotat.
     """
     with transaction.atomic():
-        # Sempre en el mateix ordre, perquè dues comandes amb els mateixos llibres
-        # no es bloquegin l'una a l'altra esperant-se mútuament.
-        exemplars = {
-            exemplar.llibre_id: exemplar
-            for exemplar in ExemplarBiblioteca.objects.select_for_update()
-            .filter(biblioteca=biblioteca, llibre__in=llibres)
-            .order_by("llibre_id")
-        }
-        sense_estoc = [
-            llibre.pk
-            for llibre in llibres
-            if llibre.pk not in exemplars or exemplars[llibre.pk].quantitat == 0
-        ]
-        if sense_estoc:
-            raise LlibresSenseEstoc(sense_estoc)
+        exemplars = exemplars_amb_estoc(biblioteca, llibres, bloqueja=True)
 
         for exemplar in exemplars.values():
             exemplar.quantitat -= 1

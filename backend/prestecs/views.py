@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from cataleg.permisos import EsBibliotecaActiva
 from prestecs.assignacio import assigna_comanda
 from prestecs.models import Comanda, Parada, Prestec, Ruta
+from prestecs.pagaments import PagamentNoDisponible
 from prestecs.permisos import EsUsuariActiu
 from prestecs.rutes import DadesRutaInconsistents, calcula_i_desaa_ordre_ruta
 from prestecs.serializers import (
@@ -18,8 +19,10 @@ from prestecs.serializers import (
     ComandaSerializer,
     ConfirmacioComandaSerializer,
     FallarParadaSerializer,
+    IniciPagamentSerializer,
     NotificacioSerializer,
     ParadaCompletadaSerializer,
+    PagamentSerializer,
     ParadaFallidaSerializer,
     ParadaRutaSerializer,
     PrestecSerializer,
@@ -39,12 +42,14 @@ from prestecs.serveis import (
     cost_enviament,
     desa_coordenades_lliurament,
     fallar_parada,
+    inicia_pagament,
 )
 from usuaris.permisos import EsRepartidorValidat
 
 # Literal dels criteris d'acceptació de la US20.
 JA_HA_SORTIT = "Aquesta comanda ja ha sortit i no es pot cancel·lar"
 JA_CANCELLADA = "Aquesta comanda ja està cancel·lada."
+PAGAMENT_NO_DISPONIBLE = "Ara mateix no es pot pagar. Torna-ho a provar d'aquí a una estona."
 
 
 class ComandesView(generics.GenericAPIView):
@@ -89,6 +94,46 @@ class ComandesView(generics.GenericAPIView):
         # geocodificador falla, la comanda es crea igualment.
         desa_coordenades_lliurament(comanda)
         return Response(ComandaSerializer(comanda).data, status=status.HTTP_201_CREATED)
+
+
+class PagamentsView(generics.GenericAPIView):
+    """Inicia el pagament del cost d'enviament d'una comanda a domicili (US29-T2).
+
+    Rep les mateixes dades que la confirmació d'una comanda, crea el pagament i
+    la sessió de Stripe Checkout i retorna l'adreça on l'usuari ha de pagar. La
+    comanda encara no es crea: es crearà quan Stripe confirmi el pagament.
+    """
+
+    serializer_class = IniciPagamentSerializer
+    permission_classes = [EsUsuariActiu]
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        dades = serializer.validated_data
+
+        try:
+            pagament, url = inicia_pagament(
+                request.user,
+                dades["biblioteca"],
+                dades["llibres"],
+                dades["adreca_lliurament"],
+            )
+        except LlibresSenseEstoc as error:
+            return Response(
+                {"llibres": [SENSE_ESTOC], "sense_estoc": error.ids_llibres},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PagamentNoDisponible:
+            return Response(
+                {"detail": PAGAMENT_NO_DISPONIBLE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            PagamentSerializer(pagament, context={"url_pagament": url}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CostEnviamentView(generics.GenericAPIView):
