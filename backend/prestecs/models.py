@@ -141,10 +141,11 @@ class CanviEstat(models.Model):
 
 
 class Notificacio(models.Model):
-    """Avís a l'usuari quan la seva comanda canvia d'estat (US8).
+    """Avís a l'usuari quan la seva comanda o la seva devolució canvien d'estat (US8, US9).
 
     Es crea a cada canvi d'estat, inclosa la confirmació de la comanda. El text
-    es desa ja escrit, amb el nom del repartidor si n'hi ha.
+    es desa ja escrit, amb el nom del repartidor si n'hi ha. Cada notificació és
+    d'una comanda o d'una devolució, mai de totes dues.
     """
 
     usuari = models.ForeignKey(
@@ -155,6 +156,15 @@ class Notificacio(models.Model):
     comanda = models.ForeignKey(
         Comanda,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="notificacions",
+    )
+    devolucio = models.ForeignKey(
+        "Devolucio",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="notificacions",
     )
     text = models.TextField()
@@ -165,6 +175,15 @@ class Notificacio(models.Model):
         ordering = ["-creada", "-id"]
         verbose_name = "notificació"
         verbose_name_plural = "notificacions"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(comanda__isnull=False, devolucio__isnull=True)
+                    | models.Q(comanda__isnull=True, devolucio__isnull=False)
+                ),
+                name="notificacio_d_una_comanda_o_d_una_devolucio",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.usuari}: {self.text}"
@@ -337,3 +356,53 @@ class Prestec(models.Model):
         """Diu si l'usuari encara té el llibre i ja ha passat la data límit."""
         avui = avui or timezone.localdate()
         return not self.retornat and self.data_limit < avui
+
+
+class Devolucio(models.Model):
+    """Devolució programada d'un o més llibres en préstec d'una biblioteca (US9).
+
+    L'usuari porta els llibres a la biblioteca o un repartidor els recull a casa
+    seva. Quan la biblioteca els rep, els préstecs es tanquen i els exemplars
+    tornen a l'estoc.
+    """
+
+    class Tipus(models.TextChoices):
+        BIBLIOTECA = "biblioteca", "A la biblioteca"
+        DOMICILI = "domicili", "Recollida a casa"
+
+    class Estat(models.TextChoices):
+        PROGRAMADA = "programada", "Programada"
+        # El repartidor ja té els llibres i els porta a la biblioteca.
+        RECOLLIDA = "recollida", "Recollida"
+        REBUDA = "rebuda", "Rebuda"
+        CANCELLADA = "cancellada", "Cancel·lada"
+
+    # Estats en què els llibres encara no han arribat a la biblioteca: mentre n'hi
+    # ha una, no se'n pot programar cap altra dels mateixos préstecs.
+    ESTATS_ACTIUS = (Estat.PROGRAMADA, Estat.RECOLLIDA)
+
+    usuari = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="devolucions",
+    )
+    biblioteca = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        limit_choices_to={"role": "biblioteca"},
+        on_delete=models.PROTECT,
+        related_name="devolucions_biblioteca",
+    )
+    prestecs = models.ManyToManyField(Prestec, related_name="devolucions")
+    tipus = models.CharField(max_length=10, choices=Tipus.choices)
+    estat = models.CharField(max_length=10, choices=Estat.choices, default=Estat.PROGRAMADA)
+    # Només per a la recollida a casa.
+    adreca_recollida = models.TextField(blank=True, default="")
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-creada", "-id"]
+        verbose_name = "devolució"
+        verbose_name_plural = "devolucions"
+
+    def __str__(self):
+        return f"Devolució {self.pk} ({self.get_estat_display()})"

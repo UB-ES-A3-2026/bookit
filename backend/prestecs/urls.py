@@ -17,6 +17,7 @@ from prestecs.views import (
     PrestecsView,
     RutaAvuiView,
 )
+from prestecs.views_devolucions import CancellarDevolucioView, DevolucionsView
 
 app_name = "prestecs"
 
@@ -25,6 +26,12 @@ urlpatterns = [
     path("comandes/cost-enviament/", CostEnviamentView.as_view(), name="cost-enviament"),
     path("comandes/<int:pk>/cancellar/", CancellarComandaView.as_view(), name="cancellar-comanda"),
     path("prestecs/", PrestecsView.as_view(), name="prestecs"),
+    path("devolucions/", DevolucionsView.as_view(), name="devolucions"),
+    path(
+        "devolucions/<int:pk>/cancellar/",
+        CancellarDevolucioView.as_view(),
+        name="cancellar-devolucio",
+    ),
     path("notificacions/", NotificacionsView.as_view(), name="notificacions"),
     path(
         "notificacions/<int:pk>/llegida/",
