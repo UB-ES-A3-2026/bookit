@@ -166,9 +166,21 @@ test.describe("comanda amb diversos llibres (US6)", () => {
     await expect(page.getByRole("button", { name: "Confirmar comanda", exact: true })).toBeDisabled();
   });
 
+  // Des de la US30-T5 el botó crida l'API de la llista d'espera.
+  async function simulaLlistaEspera(page) {
+    const crides = [];
+    await page.route("**/api/cataleg/llibres/*/llista-espera/", async (ruta) => {
+      crides.push(ruta.request().url());
+      await ruta.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ llibre: 9, data_alta: "2026-12-15T10:00:00Z" }) });
+    });
+    return crides;
+  }
+
   test("CP-US6-10 · no permet afegir un llibre sense estoc i ofereix l'espera", async ({ page }) => {
     await entrarComUsuari(page);
     await obrirCerca(page, [llibre({ id: 9, titol: "Solitud sense estoc", disponible: false })]);
+    // Es registra després de la cerca, que captura totes les rutes de /llibres/.
+    const crides = await simulaLlistaEspera(page);
 
     const senseEstoc = targeta(page, "Solitud sense estoc");
     await expect(senseEstoc.getByText(/Aquest llibre no te estoc en aquest moment/)).toBeVisible();
@@ -176,10 +188,12 @@ test.describe("comanda amb diversos llibres (US6)", () => {
 
     await senseEstoc.getByRole("button", { name: "Apuntar-me a la llista d'espera", exact: true }).click();
     await expect(senseEstoc.getByRole("button", { name: "Apuntat a la llista d'espera", exact: true })).toBeDisabled();
+    expect(crides).toEqual([expect.stringContaining("/api/cataleg/llibres/9/llista-espera/")]);
   });
 
   test("CP-US6-10 · mostra estoc rebutjat en confirmar i permet apuntar-s'hi", async ({ page }) => {
     await entrarComUsuari(page);
+    const crides = await simulaLlistaEspera(page);
     await page.addInitScript(() => {
       localStorage.setItem("bookit.comanda.25", JSON.stringify([
         { id: 9, titol: "Solitud", autor: "Víctor Català", biblioteca: { id: 3, nom: "Biblioteca Montbau" } },
@@ -203,6 +217,8 @@ test.describe("comanda amb diversos llibres (US6)", () => {
     await expect(page.getByRole("alert").getByText("Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Apuntar-me a la llista d'espera", exact: true }).click();
     await expect(page.getByRole("button", { name: "Apuntat a la llista d'espera", exact: true })).toBeDisabled();
+    await expect(page.getByText("T'has apuntat a la llista d'espera d'aquest llibre. T'avisarem quan torni a estar disponible.", { exact: true })).toBeVisible();
+    expect(crides).toEqual([expect.stringContaining("/api/cataleg/llibres/9/llista-espera/")]);
   });
 
   test("redirigeix un usuari sense sessió quan obre la comanda", async ({ page }) => {
