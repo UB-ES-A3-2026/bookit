@@ -3,6 +3,7 @@ import { useSessioStore } from "../stores/sessio.js";
 import AdrecesView from "../views/AdrecesView.vue";
 import AfegirLlibreView from "../views/AfegirLlibreView.vue";
 import ComandesBibliotecaView from "../views/ComandesBibliotecaView.vue";
+import DevolucionsBibliotecaView from "../views/DevolucionsBibliotecaView.vue";
 import CatalegView from "../views/CatalegView.vue";
 import ComandaView from "../views/ComandaView.vue";
 import HomeView from "../views/HomeView.vue";
@@ -144,6 +145,13 @@ const router = createRouter({
       name: "comandes-biblioteca",
       component: ComandesBibliotecaView,
       meta: { titol: "Comandes pendents" },
+      beforeEnter: nomesBiblioteques,
+    },
+    {
+      path: "/biblioteca/devolucions",
+      name: "devolucions-biblioteca",
+      component: DevolucionsBibliotecaView,
+      meta: { titol: "Devolucions pendents" },
       beforeEnter: nomesBiblioteques,
     },
     {

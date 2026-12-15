@@ -567,3 +567,90 @@ describe("missatges després de les accions", () => {
     expect(wrapper.find(".missatge-exit").exists()).toBe(false);
   });
 });
+
+// US9-T7: parades de les devolucions amb recollida a casa.
+function paradaDevolucio(id, ordre, tipus, extra = {}) {
+  return {
+    id,
+    ordre,
+    tipus,
+    comanda: null,
+    devolucio: 4,
+    estat: "programada",
+    estat_parada: "pendent",
+    motiu: "",
+    llibres: [{ id: 7, titol: "Solitud", autor: "Víctor Català", portada: "" }],
+    adreca:
+      tipus === "recollida"
+        ? { biblioteca: null, text: "C/ de la Muntanya 12", latitud: null, longitud: null }
+        : { biblioteca: { id: 3, nom: "Biblioteca Central" }, text: null, latitud: null, longitud: null },
+    ...extra,
+  };
+}
+
+describe("parades de devolucions", () => {
+  it("diuen que són d'una devolució i on s'han de fer", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([
+      paradaDevolucio(30, 1, "recollida"),
+      paradaDevolucio(31, 2, "lliurament"),
+    ]);
+    await renderitza();
+
+    const [recollida, lliurament] = parades();
+    expect(recollida.classes()).toContain("parada-devolucio");
+    expect(recollida.get(".tipus").text()).toBe("Recollida a casa");
+    expect(recollida.get(".comanda").text()).toBe("Devolució 4 · Programada");
+    expect(recollida.get(".lloc").text()).toBe("C/ de la Muntanya 12");
+    expect(lliurament.get(".tipus").text()).toBe("Lliurament a la biblioteca");
+    expect(lliurament.get(".lloc").text()).toBe("Biblioteca Central");
+    expect(wrapper.text()).not.toContain("Comanda null");
+  });
+
+  it("no deixa portar els llibres a la biblioteca abans de recollir-los", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([
+      paradaDevolucio(30, 1, "recollida"),
+      paradaDevolucio(31, 2, "lliurament"),
+    ]);
+    await renderitza();
+
+    expect(boto(1, "Completada").attributes("disabled")).toBeDefined();
+    expect(parades()[1].get(".avis-recollida").text()).toBe(
+      "Primer marca la recollida d'aquesta devolució a casa de l'usuari.",
+    );
+  });
+
+  it("un cop recollits, els llibres es poden lliurar a la biblioteca", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([
+      paradaDevolucio(30, 1, "recollida", { estat: "recollida", estat_parada: "completada" }),
+      paradaDevolucio(31, 2, "lliurament", { estat: "recollida" }),
+    ]);
+    await renderitza();
+
+    expect(boto(1, "Completada").attributes("disabled")).toBeUndefined();
+    expect(parades()[1].get(".comanda").text()).toBe("Devolució 4 · Recollida");
+  });
+
+  it("una devolució i una comanda amb el mateix número no es barregen", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([
+      parada(18, 1, "recollida", { comanda: 4 }),
+      paradaDevolucio(31, 2, "lliurament", { estat: "recollida" }),
+      paradaDevolucio(30, 3, "recollida", { devolucio: 9 }),
+    ]);
+    await renderitza();
+
+    // El lliurament de la devolució 4 no depèn de la recollida de la comanda 4.
+    expect(boto(1, "Completada").attributes("disabled")).toBeUndefined();
+  });
+
+  it("es completen amb el mateix endpoint que les comandes", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([paradaDevolucio(30, 1, "recollida")]);
+    servei.completaParada.mockResolvedValue({ id: 30, estat_parada: "completada" });
+    await renderitza();
+
+    await boto(0, "Completada").trigger("click");
+    await flushPromises();
+
+    expect(servei.completaParada).toHaveBeenCalledWith(30);
+  });
+});
+
