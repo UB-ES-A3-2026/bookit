@@ -271,6 +271,21 @@ class LliuramentSenseRecollida(ParadaAmbComandaInvalida):
         )
 
 
+def bloqueja_devolucio_de_la_parada(parada):
+    """Si la parada és d'una devolució (US9), bloqueja la devolució abans que la parada.
+
+    Cancel·lar una devolució bloqueja primer la devolució i després les seves
+    parades. Completar o fer fallar una parada ha de seguir el mateix ordre: si no,
+    les dues operacions alhora s'esperarien mútuament i la base de dades n'avortaria
+    una.
+    """
+    from prestecs.models import Devolucio, Parada
+
+    id_devolucio = Parada.objects.filter(pk=parada.pk).values_list("devolucio_id", flat=True).first()
+    if id_devolucio is not None:
+        list(Devolucio.objects.select_for_update().filter(pk=id_devolucio).values_list("pk", flat=True))
+
+
 def completa_parada(parada):
     """Completa una parada i canvia l'estat de la comanda en la mateixa transacció.
 
@@ -288,6 +303,7 @@ def completa_parada(parada):
     from prestecs.models import Parada
 
     with transaction.atomic():
+        bloqueja_devolucio_de_la_parada(parada)
         parada = (
             Parada.objects.select_for_update(of=("self",))
             .select_related("ruta", "comanda", "devolucio")
@@ -354,6 +370,7 @@ def fallar_parada(parada, motiu):
     from prestecs.models import Parada
 
     with transaction.atomic():
+        bloqueja_devolucio_de_la_parada(parada)
         parada = (
             Parada.objects.select_for_update(of=("self",))
             .select_related("ruta", "comanda", "devolucio")
