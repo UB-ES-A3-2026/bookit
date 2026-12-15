@@ -12,6 +12,7 @@ from cataleg.views import (
 from cataleg.views import (
     BibliotequesAmbEstocLlibreView,
     LlistaEsperaLlibreView,
+    MevaLlistaEsperaView,
 )
 
 app_name = "cataleg"
@@ -44,4 +45,5 @@ urlpatterns = [
         LlistaEsperaLlibreView.as_view(),
         name="llista-espera-llibre",
     ),
+    path("llista-espera/", MevaLlistaEsperaView.as_view(), name="meva-llista-espera"),
 ]

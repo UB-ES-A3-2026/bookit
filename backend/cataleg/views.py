@@ -4,7 +4,7 @@ from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.status import (
     HTTP_200_OK,
@@ -18,6 +18,7 @@ from cataleg.authentication import AutenticacioJWTOpcional
 from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre
 from cataleg.permisos import EsBibliotecaActiva
 from cataleg.serializers import (
+    MevaLlistaEsperaSerializer,
     BibliotecaAmbEstocSerializer,
     EdicioLlibreCatalegSerializer,
     EntradaLlistaEsperaSerializer,
@@ -26,6 +27,7 @@ from cataleg.serializers import (
     LlibreCercaSerializer,
 )
 from cataleg.serveis import distancia_haversine_km
+from prestecs.permisos import EsUsuariActiu
 from usuaris.models import Adreca, Usuari
 
 
@@ -227,8 +229,14 @@ class BibliotequesAmbEstocLlibreView(APIView):
         })
 
 class LlistaEsperaLlibreView(APIView):
+    """Apuntar-se a la llista d'espera d'un llibre i sortir-ne.
+
+    Només per a usuaris lectors actius (US30-T2): una biblioteca o un repartidor
+    reben 403.
+    """
+
     authentication_classes = [JWTAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsUsuariActiu]
 
     def post(self, request, id):
         llibre = get_object_or_404(Llibre, pk=id)
@@ -251,3 +259,19 @@ class LlistaEsperaLlibreView(APIView):
         ).delete()
 
         return Response(status=HTTP_204_NO_CONTENT)
+
+
+class MevaLlistaEsperaView(generics.ListAPIView):
+    """Els llibres de la llista d'espera de l'usuari, del més recent al més antic (US30-T2)."""
+
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [EsUsuariActiu]
+    serializer_class = MevaLlistaEsperaSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return (
+            LlistaEspera.objects.filter(usuari=self.request.user)
+            .select_related("llibre")
+            .order_by("-data_alta", "-pk")
+        )

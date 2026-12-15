@@ -202,6 +202,24 @@ describe("detall del llibre i disponibilitat", () => {
     expect(mocks.apuntaLlistaEspera).not.toHaveBeenCalled();
   });
 
+  it.each(["biblioteca", "repartidor"])(
+    "no ofereix la llista d'espera a un compte amb el rol %s",
+    async (rol) => {
+      mocks.carregaBiblioteques.mockResolvedValue({
+        biblioteques: [],
+        ordenada_per_distancia: false,
+        missatge: "Cap biblioteca te aquest llibre en estoc",
+      });
+      const wrapper = muntaDetall({ autenticat: true, rol });
+      await vi.waitFor(() =>
+        expect(wrapper.text()).toContain("Cap biblioteca te aquest llibre en estoc"),
+      );
+
+      expect(wrapper.find(".waitlist-panel").exists()).toBe(false);
+      expect(mocks.apuntaLlistaEspera).not.toHaveBeenCalled();
+    },
+  );
+
   it("permet apuntar-se a la llista d'espera i interpreta el codi 201", async () => {
     mocks.carregaBiblioteques.mockResolvedValue({
       biblioteques: [],
