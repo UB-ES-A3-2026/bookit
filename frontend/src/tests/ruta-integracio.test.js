@@ -133,3 +133,37 @@ describe("accions de les parades amb el servei de veritat (US13-T5)", () => {
     });
   });
 });
+
+// US25-T5: el selector demana la ruta de demà a l'endpoint del contracte.
+describe("ruta de demà amb el servei de veritat", () => {
+  it("en triar Demà demana l'endpoint de demà i no mostra accions", async () => {
+    const paradaDema = {
+      id: 30,
+      ordre: 1,
+      tipus: "recollida",
+      comanda: 40,
+      estat: "preparada",
+      estat_parada: "pendent",
+      motiu: "",
+      llibres: [],
+      adreca: { biblioteca: { id: 3, nom: "Biblioteca Central" }, text: null, latitud: null, longitud: null },
+    };
+    api.get.mockImplementation(async (url) => {
+      if (url === "/prestecs/repartidor/ruta-avui/") {
+        return { data: [] };
+      }
+      if (url === "/prestecs/repartidor/ruta-dema/") {
+        return { data: [paradaDema] };
+      }
+      throw new Error(`URL inesperada: ${url}`);
+    });
+    await obre("/repartidor/ruta", "repartidor");
+
+    await wrapper.findAll(".opcio-dia").find((element) => element.text() === "Demà").trigger("click");
+    await flushPromises();
+
+    expect(api.get).toHaveBeenCalledWith("/prestecs/repartidor/ruta-dema/");
+    expect(wrapper.findAll(".parada")).toHaveLength(1);
+    expect(wrapper.find(".boto-completada").exists()).toBe(false);
+  });
+});
