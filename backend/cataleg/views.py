@@ -1,5 +1,6 @@
 """Vistes de l'API del mòdul cataleg."""
 
+from django.db import transaction
 from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
@@ -10,12 +11,13 @@ from rest_framework.status import (
     HTTP_200_OK,
     HTTP_201_CREATED,
     HTTP_204_NO_CONTENT,
+    HTTP_403_FORBIDDEN,
 )
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from cataleg.authentication import AutenticacioJWTOpcional
-from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre
+from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre, Valoracio
 from cataleg.permisos import EsBibliotecaActiva
 from cataleg.serializers import (
     BibliotecaAmbEstocSerializer,
@@ -24,8 +26,11 @@ from cataleg.serializers import (
     ExemplarsCatalegSerializer,
     LlibreCatalegSerializer,
     LlibreCercaSerializer,
+    ValoracioSerializer,
 )
 from cataleg.serveis import distancia_haversine_km
+from prestecs.models import Prestec
+from prestecs.permisos import EsUsuariActiu
 from usuaris.models import Adreca, Usuari
 
 
@@ -250,4 +255,48 @@ class LlistaEsperaLlibreView(APIView):
             llibre=llibre,
         ).delete()
 
+        return Response(status=HTTP_204_NO_CONTENT)
+
+
+NOMES_LLIBRES_TORNATS = "Només pots valorar els llibres que has tingut en préstec i ja has tornat."
+
+
+class ValoracioLlibreView(APIView):
+    """Valoració de l'usuari d'un llibre (US32-T1). Contracte a `docs/api-valoracions.md`.
+
+    PUT crea la valoració (201) o la canvia (200), i només si l'usuari ha tingut
+    el llibre en préstec i ja l'ha tornat. DELETE la treu (204), també si no n'hi
+    havia cap. Només per a usuaris lectors amb el compte actiu.
+    """
+
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [EsUsuariActiu]
+
+    def put(self, request, id):
+        llibre = get_object_or_404(Llibre, pk=id)
+
+        ha_tornat = Prestec.objects.filter(
+            usuari=request.user,
+            llibre=llibre,
+            data_devolucio__isnull=False,
+        ).exists()
+        if not ha_tornat:
+            return Response({"detail": NOMES_LLIBRES_TORNATS}, status=HTTP_403_FORBIDDEN)
+
+        serializer = ValoracioSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            valoracio, creada = Valoracio.objects.update_or_create(
+                usuari=request.user,
+                llibre=llibre,
+                defaults={"puntuacio": serializer.validated_data["puntuacio"]},
+            )
+
+        estat = HTTP_201_CREATED if creada else HTTP_200_OK
+        return Response(ValoracioSerializer(valoracio).data, status=estat)
+
+    def delete(self, request, id):
+        llibre = get_object_or_404(Llibre, pk=id)
+        Valoracio.objects.filter(usuari=request.user, llibre=llibre).delete()
         return Response(status=HTTP_204_NO_CONTENT)
