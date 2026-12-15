@@ -12,6 +12,7 @@ const NOMS_RUTES = [
   "meves-comandes",
   "comanda",
   "prestecs",
+  "llista-espera",
   "adreces",
   "cataleg",
   "cataleg-afegir",
@@ -81,6 +82,7 @@ describe("menú de l'usuari de la capçalera", () => {
       "Les meves comandes",
       "La meva cistella",
       "Els meus préstecs",
+      "La meva llista d'espera",
       "Les meves adreces",
     ]);
   });

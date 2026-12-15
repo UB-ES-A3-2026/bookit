@@ -11,6 +11,7 @@ import LlibreDetallView from "../views/LlibreDetallView.vue";
 import MevesComandesView from "../views/MevesComandesView.vue";
 import LoginView from "../views/LoginView.vue";
 import PrestecsView from "../views/PrestecsView.vue";
+import LlistaEsperaView from "../views/LlistaEsperaView.vue";
 import RegisterConfirmationView from "../views/RegisterConfirmationView.vue";
 import RegisterView from "../views/RegisterView.vue";
 import RoleHomeView from "../views/RoleHomeView.vue";
@@ -191,6 +192,13 @@ const router = createRouter({
       name: "prestecs",
       component: PrestecsView,
       meta: { titol: "Els meus préstecs" },
+      beforeEnter: nomesUsuaris,
+    },
+    {
+      path: "/llista-espera",
+      name: "llista-espera",
+      component: LlistaEsperaView,
+      meta: { titol: "La meva llista d'espera" },
       beforeEnter: nomesUsuaris,
     },
   ],
