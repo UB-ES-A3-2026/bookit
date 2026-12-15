@@ -37,6 +37,7 @@ MOTIU_SENSE_ESTOC_PAGAT = (
 )
 MOTIU_SESSIO_CADUCADA = "El pagament no s'ha completat a temps i s'ha cancel·lat."
 MOTIU_PAGAMENT_REBUTJAT = "El pagament no s'ha pogut fer."
+MOTIU_COMANDA_CANCELLADA = "Has cancel·lat la comanda i se t'ha retornat l'import de l'enviament."
 
 # Text de la notificació segons l'estat al qual passa la comanda. Els de rebuda,
 # preparada, en camí i lliurada són literals dels criteris de la US8. El de la
@@ -339,6 +340,9 @@ def cancella_comanda(comanda):
     Si la comanda ja estava assignada a un repartidor (US14), se li treuen el
     repartidor, el dia i l'hora del lliurament: ja no l'ha de portar ningú
     (US20-T8).
+
+    Si l'enviament s'havia pagat, es demana a Stripe que en retorni l'import
+    (US29-T4).
     """
     with transaction.atomic():
         canvia_estat(comanda, Comanda.Estat.CANCELLADA)
@@ -362,7 +366,33 @@ def cancella_comanda(comanda):
             .values_list("pk", flat=True)
         )
         ExemplarBiblioteca.objects.filter(pk__in=exemplars).update(quantitat=F("quantitat") + 1)
+
+    # Fora de la transacció: la cancel·lació no depèn que Stripe respongui.
+    retorna_pagament_de_la_comanda(comanda)
     return comanda
+
+
+def retorna_pagament_de_la_comanda(comanda):
+    """Retorna l'import de l'enviament d'una comanda cancel·lada que s'havia pagat (US29-T4).
+
+    Les comandes de recollida i les anteriors a la US29 no tenen pagament i no fan
+    res. Si Stripe no pot fer la devolució, el pagament continua com a pagat i en
+    queda constància al registre (vegeu `retorna_pagament`). Retorna True si s'ha
+    retornat l'import.
+    """
+    with transaction.atomic():
+        pagament = (
+            Pagament.objects.select_for_update()
+            .filter(comanda=comanda, estat=Pagament.Estat.PAGAT)
+            .exclude(pagament_stripe="")
+            .first()
+        )
+        if pagament is None or not retorna_pagament(pagament):
+            return False
+        pagament.estat = Pagament.Estat.RETORNAT
+        pagament.motiu = MOTIU_COMANDA_CANCELLADA
+        pagament.save(update_fields=["estat", "motiu", "actualitzat"])
+    return True
 
 
 def crea_prestecs(comanda, data_inici=None):

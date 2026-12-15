@@ -212,8 +212,9 @@ class CostEnviamentView(generics.GenericAPIView):
 class CancellarComandaView(generics.GenericAPIView):
     """L'usuari cancel·la una comanda seva que encara no ha sortit (US20-T1).
 
-    La comanda passa a "cancel·lada" i els exemplars tornen a la biblioteca.
-    Contracte a `docs/api-comandes.md`.
+    La comanda passa a "cancel·lada" i els exemplars tornen a la biblioteca. Si
+    l'enviament s'havia pagat, se'n retorna l'import (US29-T4). Contracte a
+    `docs/api-comandes.md`.
     """
 
     permission_classes = [EsUsuariActiu]
