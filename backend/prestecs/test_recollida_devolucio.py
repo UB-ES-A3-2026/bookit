@@ -119,6 +119,7 @@ def biblioteca():
         usuari=usuari, nom="Biblioteca Montbau", latitud=Decimal("41.430000"), longitud=Decimal("2.145000")
     )
     Usuari.objects.filter(pk=usuari.pk).update(is_active=True)
+    usuari.refresh_from_db()
     return usuari
 
 
@@ -449,3 +450,21 @@ class TestParadesFallides:
         devolucio.refresh_from_db()
         assert devolucio.estat == Devolucio.Estat.RECOLLIDA
         assert devolucio.repartidor == jordi
+
+
+class TestFinsALaBiblioteca:
+    def test_la_biblioteca_rep_els_llibres_que_porta_el_repartidor(self, lector, biblioteca, jordi, parada):
+        prestec = crea_prestec(lector, biblioteca)
+        devolucio = programa(lector, [prestec])
+        url_rebuda = f"/api/prestecs/biblioteca/devolucions/{devolucio.pk}/rebuda/"
+
+        abans = client_de(biblioteca).post(url_rebuda)
+        parada(jordi, parades(devolucio)["recollida"].pk, "completar")
+        parada(jordi, parades(devolucio)["lliurament"].pk, "completar")
+        despres = client_de(biblioteca).post(url_rebuda)
+
+        assert abans.status_code == 409
+        assert despres.status_code == 200
+        assert despres.json()["estat"] == "rebuda"
+        prestec.refresh_from_db()
+        assert prestec.data_devolucio == DILLUNS
