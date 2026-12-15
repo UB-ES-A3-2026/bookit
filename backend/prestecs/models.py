@@ -337,3 +337,53 @@ class Prestec(models.Model):
         """Diu si l'usuari encara té el llibre i ja ha passat la data límit."""
         avui = avui or timezone.localdate()
         return not self.retornat and self.data_limit < avui
+
+
+class Pagament(models.Model):
+    """Pagament del cost d'enviament d'una comanda a domicili (US29).
+
+    Es crea abans que la comanda, amb les dades que tindrà, quan l'usuari va a
+    pagar. La comanda només es crea quan el proveïdor confirma el pagament (T3);
+    fins llavors `comanda` és buit.
+    """
+
+    class Estat(models.TextChoices):
+        PENDENT = "pendent", "Pendent"
+        PAGAT = "pagat", "Pagat"
+        FALLIT = "fallit", "Fallit"
+        CANCELLAT = "cancellat", "Cancel·lat"
+
+    usuari = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="pagaments",
+    )
+    biblioteca = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="pagaments_biblioteca",
+    )
+    llibres = models.ManyToManyField(Llibre, related_name="pagaments")
+    adreca_lliurament = models.TextField()
+    cost_enviament = models.DecimalField(max_digits=6, decimal_places=2)
+    estat = models.CharField(max_length=10, choices=Estat.choices, default=Estat.PENDENT)
+    motiu = models.TextField(blank=True, default="")
+    # Identificador de la sessió de Stripe Checkout. És buit si no s'ha pogut crear.
+    sessio_stripe = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    comanda = models.OneToOneField(
+        Comanda,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pagament",
+    )
+    creat = models.DateTimeField(auto_now_add=True)
+    actualitzat = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "pagament"
+        verbose_name_plural = "pagaments"
+        ordering = ["-creat"]
+
+    def __str__(self):
+        return f"Pagament {self.pk} ({self.get_estat_display()})"
