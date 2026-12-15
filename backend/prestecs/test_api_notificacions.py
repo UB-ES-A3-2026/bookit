@@ -61,6 +61,7 @@ def test_llista_les_notificacions_de_la_mes_nova_a_la_mes_antiga(client, comanda
         "id": nova.pk,
         "comanda": comanda.pk,
         "devolucio": None,
+        "llibre": None,
         "text": "La teva comanda ja està preparada.",
         "llegida": False,
         "creada": dades[0]["creada"],

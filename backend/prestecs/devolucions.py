@@ -13,8 +13,10 @@ from django.db.models import F
 from django.utils import timezone
 
 from cataleg.models import ExemplarBiblioteca
+from prestecs.llista_espera import avisa_llista_espera
 from prestecs.models import Devolucio, Notificacio, Parada, Prestec
 from usuaris.geocodificacio import geocodifica_text
+from usuaris.models import Usuari
 
 Estat = Devolucio.Estat
 
@@ -229,6 +231,9 @@ def retorna_a_l_estoc(id_biblioteca, quantitats_per_llibre):
     Bloqueja per llibre, en el mateix ordre que en confirmar o cancel·lar una
     comanda, perquè no s'esperin mútuament. Si la biblioteca ha tret el llibre del
     catàleg mentre era en préstec, el torna a afegir amb els exemplars rebuts.
+
+    Els llibres que la biblioteca no tenia disponibles avisen la seva llista
+    d'espera (US30).
     """
     exemplars = {
         exemplar.llibre_id: exemplar
@@ -245,3 +250,10 @@ def retorna_a_l_estoc(id_biblioteca, quantitats_per_llibre):
             ExemplarBiblioteca.objects.create(
                 biblioteca_id=id_biblioteca, llibre_id=id_llibre, quantitat=quantitat
             )
+
+    disponibles = [
+        id_llibre
+        for id_llibre in quantitats_per_llibre
+        if id_llibre not in exemplars or exemplars[id_llibre].quantitat == 0
+    ]
+    avisa_llista_espera(Usuari.objects.get(pk=id_biblioteca), disponibles)

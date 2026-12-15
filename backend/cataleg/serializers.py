@@ -2,6 +2,7 @@ from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from cataleg.models import ExemplarBiblioteca, Llibre
+from prestecs.llista_espera import avisa_llista_espera
 from cataleg.validacions import (
     ISBN_INVALID,
     PORTADA_MAX_LENGTH,
@@ -113,11 +114,15 @@ class LlibreCatalegSerializer(serializers.Serializer):
         )
         try:
             with transaction.atomic():
-                return ExemplarBiblioteca.objects.create(
+                exemplar = ExemplarBiblioteca.objects.create(
                     llibre=llibre,
                     biblioteca=biblioteca,
                     quantitat=validated_data["exemplars"],
                 )
+                # Si en té algun, el llibre ja està disponible en aquesta biblioteca (US30).
+                if exemplar.quantitat > 0:
+                    avisa_llista_espera(biblioteca, [llibre.pk])
+                return exemplar
         except IntegrityError:
             # Dues peticions iguals alhora: la segona topa amb la restricció única.
             raise serializers.ValidationError({"isbn": [LLIBRE_JA_AL_CATALEG]})
@@ -145,7 +150,8 @@ class EdicioLlibreCatalegSerializer(LlibreCatalegSerializer):
 class ExemplarsCatalegSerializer(LlibreCatalegSerializer):
     """Canvia el nombre total d'exemplars d'un llibre del catàleg (US17-T4).
 
-    Amb 0 el llibre continua al catàleg, però sense cap exemplar disponible.
+    Amb 0 el llibre continua al catàleg, però sense cap exemplar disponible. Si en
+    tenia 0 i n'hi posa algun, s'avisa la llista d'espera del llibre (US30).
     """
 
     titol = None
@@ -155,8 +161,13 @@ class ExemplarsCatalegSerializer(LlibreCatalegSerializer):
     exemplars = EnterObligatori(min_value=0, error_messages=ERRORS_OBLIGATORI)
 
     def update(self, exemplar, validated_data):
-        exemplar.quantitat = validated_data["exemplars"]
-        exemplar.save(update_fields=["quantitat"])
+        with transaction.atomic():
+            # Es bloqueja per saber quants n'hi havia just abans del canvi.
+            anterior = ExemplarBiblioteca.objects.select_for_update().get(pk=exemplar.pk).quantitat
+            exemplar.quantitat = validated_data["exemplars"]
+            exemplar.save(update_fields=["quantitat"])
+            if anterior == 0 and exemplar.quantitat > 0:
+                avisa_llista_espera(exemplar.biblioteca, [exemplar.llibre_id])
         return exemplar
 
 class BibliotecaAmbEstocSerializer(serializers.Serializer):
