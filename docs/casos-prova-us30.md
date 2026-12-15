@@ -1,9 +1,8 @@
 # Casos de prova: avís de la llista d'espera (US30)
 
 Casos de prova de la US30, elaborats a partir dels criteris d'acceptació, de
-l'avís de la US30-T1 i dels endpoints de la US30-T2. Les pantalles de la
-cistella (T5) i de la llista d'espera (T6) encara no estan fetes: aquí se'n fixa
-el comportament que s'espera. Serveixen de base per als tests de l'API i E2E.
+l'avís de la US30-T1, dels endpoints de la US30-T2 i de les pantalles de la
+US30-T5 i la US30-T6. Serveixen de base per als tests de l'API i E2E.
 Qualsevol canvi d'aquest document passa per pull request.
 
 ## Història i criteris d'acceptació
@@ -111,7 +110,7 @@ Qualsevol canvi d'aquest document passa per pull request.
   - Mostra la confirmació o l'error que retorna l'API.
   - El llibre surt a la llista d'espera de l'usuari A.
 - **Tipus**: correcte.
-- **Automatització**: Playwright (quan estigui feta la US30-T5).
+- **Automatització**: Playwright i Vitest.
 
 ### CP-US30-03 · Avís en rebre una devolució
 
@@ -189,8 +188,7 @@ Qualsevol canvi d'aquest document passa per pull request.
   - A la capçalera es mostra com la resta de notificacions, sense fer
     referència a cap comanda.
 - **Tipus**: correcte.
-- **Automatització**: pytest-django i Playwright (la capçalera, quan estigui
-  feta la US30-T5).
+- **Automatització**: pytest-django, Playwright i Vitest.
 
 ### CP-US30-08 · S'avisa tothom de la llista, només un cop
 
@@ -223,8 +221,7 @@ Qualsevol canvi d'aquest document passa per pull request.
   - No hi surt el llibre de l'usuari B.
   - Si l'usuari no s'ha apuntat a res, la llista és buida.
 - **Tipus**: correcte.
-- **Automatització**: pytest-django i Playwright (la pàgina, quan estigui feta
-  la US30-T6).
+- **Automatització**: pytest-django, Playwright i Vitest.
 
 ### CP-US30-10 · Sortir de la llista d'espera
 
@@ -256,7 +253,7 @@ Qualsevol canvi d'aquest document passa per pull request.
   - No es crea ni s'esborra cap entrada.
   - La fitxa no ofereix la llista d'espera.
 - **Tipus**: error / permisos.
-- **Automatització**: pytest-django i Vitest (la fitxa).
+- **Automatització**: pytest-django, Playwright i Vitest.
 
 ### CP-US30-12 · Els comptes que no són lectors actius no reben l'avís
 
@@ -288,17 +285,22 @@ Qualsevol canvi d'aquest document passa per pull request.
 
 | Criteri d'acceptació | Casos que el cobreixen | Cobertura |
 |---|---|---|
-| CA1: apuntar-se des de la fitxa i la cistella | CP-US30-01, CP-US30-02 | Cobert, la cistella pendent de la T5 |
+| CA1: apuntar-se des de la fitxa i la cistella | CP-US30-01, CP-US30-02 | Cobert |
 | CA2: avís quan torna l'estoc | CP-US30-03, CP-US30-04, CP-US30-05, CP-US30-06, CP-US30-08 | Cobert |
-| CA3: text i capçalera | CP-US30-07 | Cobert, la capçalera pendent de la T5 |
+| CA3: text i capçalera | CP-US30-07 | Cobert |
 | CA4: surt de la llista en ser avisat | CP-US30-03, CP-US30-04, CP-US30-05, CP-US30-08 | Cobert |
-| CA5: consultar la llista i sortir-ne | CP-US30-09, CP-US30-10 | Cobert, la pàgina pendent de la T6 |
+| CA5: consultar la llista i sortir-ne | CP-US30-09, CP-US30-10 | Cobert |
 | CA6: només usuaris | CP-US30-11, CP-US30-12 | Cobert |
 
-Els casos de l'avís ja els cobreixen `backend/prestecs/test_avis_llista_espera.py`
-(US30-T1), i els de la consulta i els permisos,
+Els casos marcats amb pytest-django són als tests del backend:
+`backend/prestecs/test_avis_llista_espera.py` (US30-T1),
 `backend/cataleg/test_meva_llista_espera.py` i
-`backend/cataleg/test_llista_espera_api.py` (US30-T2).
+`backend/cataleg/test_llista_espera_api.py` (US30-T2) i
+`backend/prestecs/test_flux_llista_espera.py` (US30-T3, flux complet i
+operacions alhora). Els marcats amb Playwright són a
+`frontend/e2e/llista-espera.spec.js` (US30-T9), un test per cas:
+CP-US30-01, CP-US30-02, CP-US30-07, CP-US30-09, CP-US30-10 i CP-US30-11. Els
+marcats amb Vitest són a `frontend/src/tests/` (US30-T5 a T7).
 
 ## Decisions i abast
 
