@@ -9,6 +9,7 @@ import { useComandaStore } from "../stores/comanda.js";
 const serveis = vi.hoisted(() => ({
   obtenirCostosLliurament: vi.fn(),
   confirmaComanda: vi.fn(),
+  iniciaPagament: vi.fn(),
 }));
 
 vi.mock("../services/prestecs.js", () => serveis);
@@ -74,7 +75,11 @@ describe("tipus de lliurament de la comanda", () => {
   });
 
   it("envia domicili amb l'adreça i el tipus triat", async () => {
-    serveis.confirmaComanda.mockResolvedValue({ id: 12 });
+    serveis.iniciaPagament.mockResolvedValue({
+      id: 12,
+      estat: "pendent",
+      url_pagament: "https://checkout.stripe.com/c/pay/test",
+    });
     const element = await renderitza();
 
     const adreca = element.querySelector(".camp-adreca input");
@@ -83,12 +88,13 @@ describe("tipus de lliurament de la comanda", () => {
     element.querySelector(".confirm-button").click();
     await new Promise((resolve) => setTimeout(resolve));
 
-    expect(serveis.confirmaComanda).toHaveBeenCalledWith({
+    expect(serveis.iniciaPagament).toHaveBeenCalledWith({
       biblioteca: 3,
       llibres: [7],
       tipus_lliurament: "domicili",
       adreca_lliurament: "C/ de Provença 123",
     });
+    expect(serveis.confirmaComanda).not.toHaveBeenCalled();
   });
 
   it("consulta el cost de lliurament en muntar la pàgina", async () => {
@@ -145,7 +151,7 @@ describe("tipus de lliurament de la comanda", () => {
   });
 
   it("mostra els errors exactes retornats per l'API", async () => {
-    serveis.confirmaComanda.mockRejectedValue({
+    serveis.iniciaPagament.mockRejectedValue({
       response: {
         data: {
           tipus_lliurament: [

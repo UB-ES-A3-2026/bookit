@@ -17,6 +17,7 @@ import FrangesView from "../views/FrangesView.vue";
 import RutaView from "../views/RutaView.vue";
 import SearchView from "../views/SearchView.vue";
 import VerifyLibraryView from "../views/VerifyLibraryView.vue";
+import PaymentResultView from "../views/PaymentResultView.vue";
 
 // Les franges i la ruta només són per als repartidors.
 export function nomesRepartidors() {
@@ -165,6 +166,20 @@ const router = createRouter({
       name: "verificacio-biblioteca",
       component: VerifyLibraryView,
       meta: { titol: "Verificació del compte" },
+    },
+    {
+      path: "/pagament/correcte",
+      name: "pagament-correcte",
+      component: PaymentResultView,
+      meta: { titol: "Pagament completat" },
+      beforeEnter: requereixSessio,
+    },
+    {
+      path: "/pagament/cancellat",
+      name: "pagament-cancellat",
+      component: PaymentResultView,
+      meta: { titol: "Pagament cancel·lat" },
+      beforeEnter: requereixSessio,
     },
     {
       path: "/cerca",
