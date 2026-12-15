@@ -1,6 +1,6 @@
 """Vistes de l'API del mòdul prestecs."""
 
-from django.db.models import F
+from django.db.models import F, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from cataleg.permisos import EsBibliotecaActiva
 from prestecs.assignacio import assigna_comanda
-from prestecs.models import Comanda, Parada, Prestec, Ruta
+from prestecs.models import Comanda, Devolucio, Parada, Prestec, Ruta
 from prestecs.permisos import EsUsuariActiu
 from prestecs.rutes import DadesRutaInconsistents, calcula_i_desaa_ordre_ruta
 from prestecs.serializers import (
@@ -298,6 +298,14 @@ class PrestecsView(generics.ListAPIView):
         return (
             Prestec.objects.filter(usuari=self.request.user, data_devolucio__isnull=True)
             .select_related("llibre", "biblioteca__biblioteca")
+            .prefetch_related(
+                # La devolució en curs de cada préstec (US9), sense una consulta per préstec.
+                Prefetch(
+                    "devolucions",
+                    queryset=Devolucio.objects.filter(estat__in=Devolucio.ESTATS_ACTIUS),
+                    to_attr="devolucions_actives",
+                )
+            )
             .order_by("data_limit", "id")
         )
 
