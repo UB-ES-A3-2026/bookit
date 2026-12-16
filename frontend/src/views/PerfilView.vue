@@ -1,8 +1,15 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { useRouter } from "vue-router";
 import LayoutCompte from "../components/LayoutCompte.vue";
 import LayoutRol from "../components/LayoutRol.vue";
-import { canviaContrasenya, editaPerfil, obtePerfil } from "../services/compte.js";
+import {
+  canviaContrasenya,
+  editaPerfil,
+  esborraCompte,
+  obtePerfil,
+} from "../services/compte.js";
+import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
 
 // El meu perfil (US31-T6). Contracte a docs/api-compte.md.
@@ -10,6 +17,8 @@ import { useSessioStore } from "../stores/sessio.js";
 // biblioteques i els repartidors només hi poden canviar la contrasenya.
 
 const sessio = useSessioStore();
+const comanda = useComandaStore();
+const router = useRouter();
 const esUsuari = computed(() => sessio.rol === "usuari");
 const layout = computed(() => (esUsuari.value ? LayoutCompte : LayoutRol));
 const apartat = computed(() => (esUsuari.value ? "El meu perfil" : "El meu compte"));
@@ -29,6 +38,7 @@ const MISSATGES = {
   errorContrasenya: "No s'ha pogut canviar la contrasenya. Torna-ho a provar.",
   noCoincideixen: "Les contrasenyes no coincideixen.",
   obligatori: "Aquest camp és obligatori.",
+  errorEsborrar: "No s'ha pogut esborrar el compte. Torna-ho a provar.",
 };
 
 // Perfil
@@ -172,6 +182,59 @@ async function desaContrasenya() {
   }
 }
 
+// Esborrar el compte (US31-T7)
+const confirmantEsborrat = ref(false);
+const contrasenyaEsborrat = ref("");
+const errorCampEsborrat = ref("");
+const errorEsborrat = ref("");
+const esborrant = ref(false);
+const campContrasenyaEsborrat = ref(null);
+
+async function obreEsborrat() {
+  confirmantEsborrat.value = true;
+  await nextTick();
+  campContrasenyaEsborrat.value?.focus();
+}
+
+function cancellaEsborrat() {
+  confirmantEsborrat.value = false;
+  contrasenyaEsborrat.value = "";
+  errorCampEsborrat.value = "";
+  errorEsborrat.value = "";
+}
+
+async function confirmaEsborrat() {
+  errorCampEsborrat.value = "";
+  errorEsborrat.value = "";
+  if (!contrasenyaEsborrat.value) {
+    errorCampEsborrat.value = MISSATGES.obligatori;
+    return;
+  }
+
+  esborrant.value = true;
+  try {
+    await esborraCompte(contrasenyaEsborrat.value);
+  } catch (error) {
+    const status = error.response?.status;
+    const dades = error.response?.data;
+    if (status === 400 && dades?.contrasenya) {
+      errorCampEsborrat.value = primerMissatge(dades.contrasenya);
+    } else if (status === 409 && dades?.detail) {
+      errorEsborrat.value = dades.detail;
+    } else {
+      errorEsborrat.value = MISSATGES.errorEsborrar;
+    }
+    esborrant.value = false;
+    return;
+  }
+
+  // El compte ja no existeix: es buida la cistella desada en aquest navegador i es
+  // tanca la sessió.
+  comanda.buidar();
+  sessio.tancarSessio();
+  await router.push({ name: "home" });
+}
+
 onMounted(() => {
   if (esUsuari.value) {
     carregaPerfil();
@@ -300,6 +363,59 @@ onMounted(() => {
           <div class="form-actions">
             <button type="submit" class="primary-button" :disabled="desantContrasenya">
               {{ desantContrasenya ? "Desant..." : "Canviar la contrasenya" }}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section v-if="esUsuari" class="targeta targeta-perill" aria-labelledby="titol-esborrar">
+        <h2 id="titol-esborrar">Esborrar el compte</h2>
+        <p class="text-perill">
+          S'esborraran les teves dades personals, les adreces i la llista d'espera, i no
+          podràs tornar a iniciar sessió amb aquest compte. Les biblioteques conserven
+          l'historial de les comandes i els préstecs, sense la teva adreça. No es pot desfer.
+        </p>
+
+        <button
+          v-if="!confirmantEsborrat"
+          type="button"
+          class="danger-button"
+          @click="obreEsborrat"
+        >
+          Esborrar el meu compte
+        </button>
+
+        <form v-else novalidate class="confirmacio-esborrat" @submit.prevent="confirmaEsborrat">
+          <div class="form-field">
+            <label for="contrasenya-esborrat">Escriu la teva contrasenya per confirmar-ho</label>
+            <input
+              id="contrasenya-esborrat"
+              ref="campContrasenyaEsborrat"
+              v-model="contrasenyaEsborrat"
+              type="password"
+              autocomplete="current-password"
+              :aria-invalid="errorCampEsborrat ? 'true' : 'false'"
+              :aria-describedby="errorCampEsborrat ? 'error-contrasenya-esborrat' : undefined"
+              :disabled="esborrant"
+            />
+            <p v-if="errorCampEsborrat" id="error-contrasenya-esborrat" class="field-error">
+              {{ errorCampEsborrat }}
+            </p>
+          </div>
+
+          <p v-if="errorEsborrat" class="form-error" role="alert">{{ errorEsborrat }}</p>
+
+          <div class="form-actions">
+            <button type="submit" class="danger-button danger-button--fort" :disabled="esborrant">
+              {{ esborrant ? "Esborrant..." : "Esborrar definitivament" }}
+            </button>
+            <button
+              type="button"
+              class="secondary-button"
+              :disabled="esborrant"
+              @click="cancellaEsborrat"
+            >
+              Cancel·lar
             </button>
           </div>
         </form>
@@ -435,8 +551,35 @@ onMounted(() => {
   background: #fff;
 }
 
+.targeta-perill {
+  border-color: #ead8cf;
+}
+
+.text-perill {
+  margin: 0 0 1rem;
+  color: #5d514b;
+}
+
+.danger-button {
+  padding: 0.7rem 1rem;
+  border: 1px solid #ead8cf;
+  border-radius: 0.55rem;
+  color: #870000;
+  background: #fffdf9;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.danger-button--fort {
+  border-color: #870000;
+  color: #fff;
+  background: #870000;
+}
+
 .primary-button:disabled,
-.secondary-button:disabled {
+.secondary-button:disabled,
+.danger-button:disabled {
   cursor: wait;
   opacity: 0.7;
 }
