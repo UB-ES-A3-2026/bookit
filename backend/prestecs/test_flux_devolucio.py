@@ -327,6 +327,8 @@ class TestOperacionsAlhora:
         lector, biblioteca, jordi = crea_usuari("lector@example.com"), crea_biblioteca(), crea_repartidor()
         prestec = crea_prestec(lector, biblioteca)
         devolucio = programa_devolucio(lector, [prestec], Devolucio.Tipus.DOMICILI, "C/ Major 1")
+        # La parada de recollida només es pot completar el dia de la ruta.
+        rellotge.avui = DILLUNS
         recollida = Parada.objects.get(devolucio=devolucio, tipus=Parada.Tipus.RECOLLIDA)
         from prestecs.serveis import ParadaAmbComandaInvalida, ParadaEnEstatTerminal, completa_parada
 

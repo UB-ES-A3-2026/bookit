@@ -142,13 +142,20 @@ PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT", default=86400)
 # Adreça del frontend, sense / al final. Es fa servir per als enllaços dels correus,
 # com el de verificació del compte de biblioteca.
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
-
+OPENROUTESERVICE_API_KEY = env("OPENROUTESERVICE_API_KEY", default="")
 # Nombre màxim de llibres d'una comanda (US6). Pendent de confirmar amb el Product Owner.
 LIMIT_LLIBRES_COMANDA = env.int("LIMIT_LLIBRES_COMANDA", default=5)
 
 # Cost en euros de portar una comanda a domicili (US7). La recollida a la biblioteca
 # és gratuïta. Pendent de confirmar amb el Product Owner.
 COST_ENVIAMENT_DOMICILI = Decimal(env.str("COST_ENVIAMENT_DOMICILI", default="2.50"))
+
+# Clau secreta de Stripe per cobrar el cost d'enviament (US29). Només s'accepten
+# claus de prova (`sk_test_...`); sense clau, el pagament no està disponible.
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
+# Secret de signatura del webhook de Stripe (`whsec_...`). Sense secret, el backend
+# rebutja tots els avisos de Stripe.
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
 
 # Minuts que es reserven a un repartidor per cada lliurament (US14). Pendent de
 # confirmar amb el Product Owner.
