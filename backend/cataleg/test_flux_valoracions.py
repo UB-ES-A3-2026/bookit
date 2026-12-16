@@ -6,9 +6,11 @@ té el llibre en préstec, el torna, el valora, canvia la valoració i la treu, 
 es comprova a cada pas què diuen la fitxa i la cerca.
 """
 
+import threading
 from datetime import date, timedelta
 
 import pytest
+from django.db import connection
 from rest_framework.test import APIClient
 
 from cataleg.models import ExemplarBiblioteca, Llibre, Valoracio
@@ -225,3 +227,77 @@ class TestFluxComplet:
             "pot_valorar": False,
         }
         assert visitant.put(url_valoracio(llibre), {"puntuacio": 4}, format="json").status_code == 401
+
+
+def en_paral_lel(*funcions):
+    """Executa les funcions alhora, cadascuna amb la seva connexió, i en retorna el resultat o l'excepció."""
+    barrera = threading.Barrier(len(funcions))
+    resultats = [None] * len(funcions)
+
+    def executa(index, funcio):
+        try:
+            barrera.wait()
+            resultats[index] = funcio()
+        except Exception as error:  # noqa: BLE001 - es comprova al test
+            resultats[index] = error
+        finally:
+            connection.close()
+
+    fils = [threading.Thread(target=executa, args=(i, f)) for i, f in enumerate(funcions)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join()
+    return resultats
+
+
+@pytest.mark.django_db(transaction=True)
+class TestOperacionsAlhora:
+    @pytest.fixture
+    def tornat(self):
+        biblioteca = crea_biblioteca()
+        llibre = Llibre.objects.create(titol="Solitud", autor="Víctor Català", isbn="9788475882574")
+        laia = crea_usuari("laia@example.com")
+        Prestec.objects.filter(pk=crea_prestec(laia, llibre, biblioteca).pk).update(data_devolucio=date.today())
+        return laia, llibre
+
+    def put(self, usuari, llibre, puntuacio):
+        return lambda: client_de(usuari).put(url_valoracio(llibre), {"puntuacio": puntuacio}, format="json")
+
+    def test_dues_valoracions_alhora_no_es_dupliquen(self, tornat):
+        laia, llibre = tornat
+
+        resultats = en_paral_lel(self.put(laia, llibre, 2), self.put(laia, llibre, 5))
+
+        assert all(not isinstance(r, Exception) for r in resultats), resultats
+        assert sorted(r.status_code for r in resultats) == [200, 201]
+        assert Valoracio.objects.filter(usuari=laia, llibre=llibre).count() == 1
+        assert Valoracio.objects.get().puntuacio in (2, 5)
+
+    def test_valorar_i_treure_la_valoracio_alhora(self, tornat):
+        laia, llibre = tornat
+        client_de(laia).put(url_valoracio(llibre), {"puntuacio": 3}, format="json")
+
+        resultats = en_paral_lel(
+            self.put(laia, llibre, 4),
+            lambda: client_de(laia).delete(url_valoracio(llibre)),
+        )
+
+        assert all(not isinstance(r, Exception) for r in resultats), resultats
+        valorar, treure = resultats
+        # Segons quina arriba primer, la valoració es canvia i després s'esborra, o
+        # s'esborra i després se'n crea una de nova. Mai no n'hi ha dues.
+        assert valorar.status_code in (200, 201)
+        assert treure.status_code == 204
+        assert Valoracio.objects.filter(usuari=laia, llibre=llibre).count() <= 1
+
+    def test_dos_lectors_valoren_alhora(self, tornat):
+        laia, llibre = tornat
+        pau = crea_usuari("pau@example.com")
+        biblioteca = Usuari.objects.get(email="biblioteca@example.com")
+        Prestec.objects.filter(pk=crea_prestec(pau, llibre, biblioteca).pk).update(data_devolucio=date.today())
+
+        resultats = en_paral_lel(self.put(laia, llibre, 4), self.put(pau, llibre, 2))
+
+        assert [r.status_code for r in resultats] == [201, 201]
+        assert APIClient().get(f"/api/cataleg/llibres/{llibre.id}/").json()["nombre_valoracions"] == 2
