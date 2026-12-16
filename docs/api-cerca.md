@@ -106,3 +106,9 @@ El frontend mostra el missatge següent quan una cerca retorna `results` buit:
 ## Biblioteques amb estoc i llista d'espera
 
 Vegeu el contracte de la US5 a [api-us5.md](./api-us5.md).
+
+## Fitxa del llibre i valoracions
+
+La fitxa d'un llibre (`GET /api/cataleg/llibres/<id>/`) i els endpoints per
+valorar-lo són al contracte de la US32, a [api-valoracions.md](./api-valoracions.md).
+

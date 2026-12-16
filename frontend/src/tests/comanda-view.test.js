@@ -8,9 +8,14 @@ import { useComandaStore } from "../stores/comanda.js";
 
 let app;
 const confirmaComanda = vi.hoisted(() => vi.fn());
+const iniciaPagament = vi.hoisted(() => vi.fn());
 const obtenirCostosLliurament = vi.hoisted(() => vi.fn());
 
-vi.mock("../services/prestecs.js", () => ({ confirmaComanda, obtenirCostosLliurament }));
+vi.mock("../services/prestecs.js", () => ({
+  confirmaComanda,
+  iniciaPagament,
+  obtenirCostosLliurament,
+}));
 
 // Les comandes a domicili necessiten una adreça (US7).
 async function escriuAdreca(element, adreca = "C/ Major 1") {
@@ -122,7 +127,7 @@ describe("La meva comanda", () => {
   });
 
   it("mostra l'estoc i permet apuntar-se a la llista d'espera", async () => {
-    confirmaComanda.mockRejectedValue({
+    iniciaPagament.mockRejectedValue({
       response: {
         data: {
           llibres: [
@@ -155,10 +160,11 @@ describe("La meva comanda", () => {
     expect(element.textContent).toContain("Apuntat a la llista d'espera");
   });
 
-  it("confirma correctament una comanda i buida la selecció", async () => {
-    confirmaComanda.mockResolvedValue({
+  it("inicia correctament el pagament d'una comanda a domicili", async () => {
+    iniciaPagament.mockResolvedValue({
       id: 12,
-      estat: "rebuda",
+      estat: "pendent",
+      url_pagament: "https://checkout.stripe.com/c/pay/test",
     });
     const element = await renderitza([
       {
@@ -179,19 +185,17 @@ describe("La meva comanda", () => {
     element.querySelector(".resum-comanda .primary-button").click();
     await new Promise((resolve) => setTimeout(resolve));
 
-    expect(confirmaComanda).toHaveBeenCalledWith({
+    expect(iniciaPagament).toHaveBeenCalledWith({
       biblioteca: 3,
       llibres: [7, 9],
       tipus_lliurament: "domicili",
       adreca_lliurament: "C/ Major 1",
     });
-    expect(element.textContent).toContain(
-      "Encara no has afegit cap llibre a la comanda.",
-    );
+    expect(confirmaComanda).not.toHaveBeenCalled();
   });
 
   it("mostra el límit exacte rebutjat pel servidor", async () => {
-    confirmaComanda.mockRejectedValue({
+    iniciaPagament.mockRejectedValue({
       response: {
         data: {
           llibres: [

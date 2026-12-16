@@ -170,15 +170,14 @@ def test_cada_comanda_crea_nomes_els_seus_prestecs(lector, biblioteca, llibres):
 
 
 @pytest.mark.django_db
-def test_el_recorregut_complet_a_traves_de_l_api(lector, biblioteca, llibres):
+def test_el_recorregut_complet_a_traves_de_l_api(lector, biblioteca, llibres, paga_comanda):
     client = APIClient()
     client.force_authenticate(lector)
-    confirmada = client.post(
-        "/api/prestecs/comandes/",
-        {"biblioteca": biblioteca.pk, "llibres": [llibre.pk for llibre in llibres]},
-        format="json",
+    # La comanda és a domicili: es crea pagant l'enviament (US29).
+    confirmada = paga_comanda(
+        client, biblioteca=biblioteca.pk, llibres=[llibre.pk for llibre in llibres]
     )
-    comanda = Comanda.objects.get(pk=confirmada.json()["id"])
+    comanda = Comanda.objects.get(pk=confirmada["id"])
     porta_fins_a_en_cami(comanda)
     assert client.get("/api/prestecs/prestecs/").json() == []
 
