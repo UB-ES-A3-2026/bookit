@@ -40,6 +40,11 @@ const errors = reactive({
 });
 const errorGeneral = ref("");
 const enviant = ref(false);
+const mostraRecuperacio = ref(false);
+const correuRecuperacio = ref("");
+const errorRecuperacio = ref("");
+const confirmacioRecuperacio = ref("");
+const enviantRecuperacio = ref(false);
 
 // Els dos camps són obligatoris: el botó no s'activa fins que estan plens.
 const formulariComplet = computed(
@@ -50,6 +55,59 @@ function netejaErrors() {
   errors.correu = "";
   errors.contrasenya = "";
   errorGeneral.value = "";
+}
+
+function obrirRecuperacio() {
+  mostraRecuperacio.value = true;
+  correuRecuperacio.value = "";
+  errorRecuperacio.value = "";
+  confirmacioRecuperacio.value = "";
+}
+
+function tornarIniciSessio() {
+  mostraRecuperacio.value = false;
+  correuRecuperacio.value = "";
+  errorRecuperacio.value = "";
+  confirmacioRecuperacio.value = "";
+}
+
+async function enviaRecuperacio() {
+  errorRecuperacio.value = "";
+  confirmacioRecuperacio.value = "";
+
+  const correu = correuRecuperacio.value.trim();
+  if (!correu) {
+    errorRecuperacio.value = "Aquest camp és obligatori.";
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correu)) {
+    errorRecuperacio.value =
+      "Introduïu una adreça de correu electrònic vàlida.";
+    return;
+  }
+
+  enviantRecuperacio.value = true;
+  try {
+    const resposta = await api.post("/auth/contrasenya/oblidada/", {
+      correu,
+    });
+    confirmacioRecuperacio.value =
+      resposta.data?.detail ??
+      "Si el compte existeix i està actiu, rebràs un correu amb les instruccions per canviar la contrasenya.";
+  } catch (error) {
+    if (
+      error.response?.status === 400 &&
+      Array.isArray(error.response.data?.correu)
+    ) {
+      errorRecuperacio.value =
+        error.response.data.correu.join(" ");
+    } else {
+      errorRecuperacio.value =
+        "No s'ha pogut enviar la sol·licitud. Torna-ho a provar més tard.";
+    }
+  } finally {
+    enviantRecuperacio.value = false;
+  }
 }
 
 function assignaErrorsResposta(resposta) {
@@ -200,7 +258,67 @@ onUnmounted(() => window.removeEventListener("keydown", tancaAmbEscape));
         </RouterLink>
       </nav>
 
-      <form class="login-form" novalidate @submit.prevent="enviaFormulari">
+      <form
+        v-if="mostraRecuperacio"
+        class="login-form"
+        novalidate
+        @submit.prevent="enviaRecuperacio"
+      >
+        <div class="login-form__field">
+          <label for="login-recuperacio-correu">Correu electrònic</label>
+          <input
+            id="login-recuperacio-correu"
+            v-model="correuRecuperacio"
+            name="correu"
+            type="email"
+            autocomplete="email"
+            placeholder="nom@exemple.cat"
+            :aria-invalid="Boolean(errorRecuperacio)"
+            aria-describedby="login-recuperacio-error"
+            @input="errorRecuperacio = ''; confirmacioRecuperacio = ''"
+          />
+          <p
+            id="login-recuperacio-error"
+            class="login-form__error"
+            aria-live="polite"
+          >
+            {{ errorRecuperacio }}
+          </p>
+        </div>
+
+        <p
+          v-if="confirmacioRecuperacio"
+          class="login-form__confirmation"
+          role="status"
+        >
+          {{ confirmacioRecuperacio }}
+        </p>
+
+        <button
+          class="login-form__submit"
+          type="submit"
+          :disabled="enviantRecuperacio"
+          :aria-busy="enviantRecuperacio"
+        >
+          {{ enviantRecuperacio ? "Enviant..." : "Enviar enllaç" }}
+          <span aria-hidden="true">→</span>
+        </button>
+
+        <button
+          class="login-form__back"
+          type="button"
+          @click="tornarIniciSessio"
+        >
+          Tornar a iniciar sessió
+        </button>
+      </form>
+
+      <form
+        v-else
+        class="login-form"
+        novalidate
+        @submit.prevent="enviaFormulari"
+      >
         <div class="login-form__field">
           <label for="login-correu">Correu electrònic / Nom d'usuari</label>
           <input
@@ -253,6 +371,14 @@ onUnmounted(() => window.removeEventListener("keydown", tancaAmbEscape));
             {{ errors.contrasenya }}
           </p>
         </div>
+
+        <button
+          class="login-form__forgot"
+          type="button"
+          @click="obrirRecuperacio"
+        >
+          He oblidat la contrasenya
+        </button>
 
         <p v-if="errorGeneral" class="login-form__general-error" role="alert">
           {{ errorGeneral }}
@@ -442,6 +568,39 @@ onUnmounted(() => window.removeEventListener("keydown", tancaAmbEscape));
 }
 
 .login-form__general-error {
+  text-align: center;
+}
+
+.login-form__forgot,
+.login-form__back {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  color: #870000;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.58rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+}
+
+.login-form__back {
+  align-self: center;
+  margin-top: 0.15rem;
+}
+
+.login-form__forgot:focus-visible,
+.login-form__back:focus-visible {
+  outline: 2px solid #a00000;
+  outline-offset: 2px;
+}
+
+.login-form__confirmation {
+  margin: 0;
+  color: #39704d;
+  font-size: 0.58rem;
   text-align: center;
 }
 

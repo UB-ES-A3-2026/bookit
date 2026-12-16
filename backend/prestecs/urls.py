@@ -19,6 +19,14 @@ from prestecs.views import (
     PagamentView,
     PrestecsView,
     RutaAvuiView,
+    RutaDemaView,
+    RecorregutRutaAvuiView,
+)
+from prestecs.views_devolucions import (
+    CancellarDevolucioView,
+    DevolucioRebudaView,
+    DevolucionsBibliotecaView,
+    DevolucionsView,
 )
 
 app_name = "prestecs"
@@ -31,6 +39,12 @@ urlpatterns = [
     path("pagaments/webhook/", AvisStripeView.as_view(), name="webhook-stripe"),
     path("pagaments/<int:pk>/", PagamentView.as_view(), name="pagament"),
     path("prestecs/", PrestecsView.as_view(), name="prestecs"),
+    path("devolucions/", DevolucionsView.as_view(), name="devolucions"),
+    path(
+        "devolucions/<int:pk>/cancellar/",
+        CancellarDevolucioView.as_view(),
+        name="cancellar-devolucio",
+    ),
     path("notificacions/", NotificacionsView.as_view(), name="notificacions"),
     path(
         "notificacions/<int:pk>/llegida/",
@@ -41,6 +55,16 @@ urlpatterns = [
         "notificacions/llegides/",
         NotificacionsLlegidesView.as_view(),
         name="notificacions-llegides",
+    ),
+    path(
+        "biblioteca/devolucions/",
+        DevolucionsBibliotecaView.as_view(),
+        name="devolucions-biblioteca",
+    ),
+    path(
+        "biblioteca/devolucions/<int:pk>/rebuda/",
+        DevolucioRebudaView.as_view(),
+        name="devolucio-rebuda",
     ),
     path(
         "biblioteca/comandes/",
@@ -63,6 +87,11 @@ urlpatterns = [
         name="ruta-avui-repartidor",
     ),
     path(
+        "repartidor/ruta-dema/",
+        RutaDemaView.as_view(),
+        name="ruta-dema-repartidor",
+    ),
+    path(
         "repartidor/parades/<int:pk>/completar/",
         CompletarParadaView.as_view(),
         name="completar-parada",
@@ -71,5 +100,10 @@ urlpatterns = [
         "repartidor/parades/<int:pk>/fallida/",
         FallarParadaView.as_view(),
         name="fallar-parada",
+    ),
+    path(
+        "repartidor/ruta-avui/recorregut/",
+        RecorregutRutaAvuiView.as_view(),
+        name="recorregut-ruta-avui-repartidor",
     ),
 ]

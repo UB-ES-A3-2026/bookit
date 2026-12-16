@@ -47,6 +47,7 @@ const enllacos = computed(() => {
       { nom: "cataleg", text: "El meu catàleg" },
       { nom: "cataleg-afegir", text: "Afegir un llibre" },
       { nom: "comandes-biblioteca", text: "Comandes pendents" },
+      { nom: "devolucions-biblioteca", text: "Devolucions pendents" },
     ];
   }
   if (sessio.rol === "repartidor") {

@@ -142,7 +142,7 @@ PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT", default=86400)
 # Adreça del frontend, sense / al final. Es fa servir per als enllaços dels correus,
 # com el de verificació del compte de biblioteca.
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
-
+OPENROUTESERVICE_API_KEY = env("OPENROUTESERVICE_API_KEY", default="")
 # Nombre màxim de llibres d'una comanda (US6). Pendent de confirmar amb el Product Owner.
 LIMIT_LLIBRES_COMANDA = env.int("LIMIT_LLIBRES_COMANDA", default=5)
 

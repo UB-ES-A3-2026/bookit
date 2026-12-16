@@ -261,3 +261,17 @@ def test_dues_peticions_alhora_nomes_marquen_la_comanda_una_vegada():
 
     assert sorted(estats) == [200, 409]
     assert comanda.canvis_estat.count() == 1
+
+@pytest.mark.django_db
+def test_comanda_de_recollida_llesta_notifica_amb_el_nom_de_la_biblioteca(
+    client, comanda
+):
+    comanda.tipus_lliurament = Comanda.TipusLliurament.RECOLLIDA
+    comanda.save(update_fields=["tipus_lliurament"])
+
+    resposta = client.post(url(comanda.pk))
+
+    assert resposta.status_code == 200
+    assert comanda.notificacions.get().text == (
+        "La teva comanda ja està llesta per recollir a Biblioteca Montbau."
+    )

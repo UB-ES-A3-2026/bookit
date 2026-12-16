@@ -692,3 +692,54 @@ class AdrecaSerializer(serializers.ModelSerializer):
             instance.save(update_fields=["latitud", "longitud"])
 
         return instance
+
+class ContrasenyaOblidadaSerializer(serializers.Serializer):
+    correu = serializers.EmailField(
+        error_messages={
+            "invalid": CORREU_INVALID,
+            "required": CAMP_OBLIGATORI,
+            "blank": CAMP_OBLIGATORI,
+        },
+    )
+
+    def validate_correu(self, value):
+        return value.strip().lower()
+
+
+def enviar_correu_canvi_contrasenya(usuari):
+    """Envia a l'usuari actiu un enllaç segur per canviar la contrasenya."""
+    uid = urlsafe_base64_encode(force_bytes(usuari.pk))
+    token = default_token_generator.make_token(usuari)
+    enllac = (
+        f"{settings.FRONTEND_URL.rstrip('/')}"
+        f"/canviar-contrasenya/{uid}/{token}"
+    )
+    send_mail(
+        "Canvi de contrasenya del teu compte",
+        (
+            f"Hola {usuari.name},\n\n"
+            "Has demanat canviar la contrasenya del teu compte. "
+            "Segueix aquest enllaç per continuar:\n"
+            f"{enllac}\n\n"
+            "Aquest enllaç té una validesa limitada. "
+            "Si no has demanat aquest canvi, ignora aquest missatge."
+        ),
+        settings.DEFAULT_FROM_EMAIL,
+        [usuari.email],
+    )
+
+class RestablirContrasenyaSerializer(serializers.Serializer):
+    contrasenya = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages=ERRORS_OBLIGATORI,
+    )
+
+    def validate_contrasenya(self, value):
+        try:
+            validate_password(value, user=self.context["usuari"])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                missatges_contrasenya(error)
+            ) from error
+        return value
