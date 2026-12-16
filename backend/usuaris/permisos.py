@@ -7,6 +7,22 @@ from usuaris.models import PerfilRepartidor, Usuari
 SENSE_PERMISOS = "No té permisos per realitzar aquesta acció."
 
 
+class NomesUsuariModifica(BasePermission):
+    """Tothom autenticat pot consultar; només un usuari lector pot modificar (US31).
+
+    Les biblioteques i els repartidors poden llegir les seves dades amb `GET`, però
+    editar-les és cosa de l'administrador: reben 403. L'autenticació JWT ja respon
+    401 abans d'arribar aquí si no hi ha un token vàlid.
+    """
+
+    message = SENSE_PERMISOS
+
+    def has_permission(self, request, view):
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return True
+        return request.user.role == Usuari.Role.USUARI
+
+
 class EsRepartidorValidat(BasePermission):
     """Només deixa passar un repartidor actiu amb el perfil validat (US14).
 
