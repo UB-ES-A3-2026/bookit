@@ -6,12 +6,14 @@ from django.db.models import F, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cataleg.permisos import EsBibliotecaActiva
 from prestecs.assignacio import assigna_comanda
-from prestecs.models import Comanda, Devolucio, Parada, Prestec, Ruta
+from prestecs.models import Comanda, Devolucio, Pagament, Parada, Prestec, Ruta
+from prestecs.pagaments import AvisNoValid, PagamentNoDisponible, verifica_avis
 from prestecs.permisos import EsUsuariActiu
 from prestecs.rutes import DadesRutaInconsistents, ErrorServeiRecorregut, calcula_i_desaa_ordre_ruta, calcula_recorregut
 from prestecs.serializers import (
@@ -19,9 +21,12 @@ from prestecs.serializers import (
     ComandaBibliotecaSerializer,
     ComandaSerializer,
     ConfirmacioComandaSerializer,
+    EstatPagamentSerializer,
     FallarParadaSerializer,
+    IniciPagamentSerializer,
     NotificacioSerializer,
     ParadaCompletadaSerializer,
+    PagamentSerializer,
     ParadaFallidaSerializer,
     ParadaRutaSerializer,
     PrestecSerializer,
@@ -38,22 +43,31 @@ from prestecs.serveis import (
     cancella_comanda,
     canvia_estat,
     completa_parada,
+    MOTIU_PAGAMENT_REBUTJAT,
+    MOTIU_SESSIO_CADUCADA,
     confirma_comanda,
+    confirma_pagament,
     cost_enviament,
     desa_coordenades_lliurament,
     fallar_parada,
+    inicia_pagament,
+    tanca_pagament,
 )
 from usuaris.permisos import EsRepartidorValidat
 
 # Literal dels criteris d'acceptació de la US20.
 JA_HA_SORTIT = "Aquesta comanda ja ha sortit i no es pot cancel·lar"
 JA_CANCELLADA = "Aquesta comanda ja està cancel·lada."
+PAGAMENT_NO_DISPONIBLE = "Ara mateix no es pot pagar. Torna-ho a provar d'aquí a una estona."
+PAGAMENT_OBLIGATORI = "Per demanar una comanda a domicili, primer has de pagar l'enviament."
 
 
 class ComandesView(generics.GenericAPIView):
     """Comandes de l'usuari autenticat. Contracte a `docs/api-comandes.md`.
 
     GET les llista amb el seu estat (US8-T3) i POST en confirma una de nova (US6-T2).
+    Des de la US29, POST només crea comandes de recollida: les comandes a domicili
+    es paguen a `pagaments/` i les crea el webhook de Stripe quan s'han cobrat.
     """
 
     serializer_class = ConfirmacioComandaSerializer
@@ -71,8 +85,16 @@ class ComandesView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        dades = serializer.validated_data
+        # Les comandes a domicili només es creen pagant (US29): les crea el webhook
+        # de Stripe quan el pagament s'ha cobrat.
+        if dades["tipus_lliurament"] == Comanda.TipusLliurament.DOMICILI:
+            return Response(
+                {"tipus_lliurament": [PAGAMENT_OBLIGATORI]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
-            dades = serializer.validated_data
             comanda = confirma_comanda(
                 request.user,
                 dades["biblioteca"],
@@ -94,6 +116,91 @@ class ComandesView(generics.GenericAPIView):
         return Response(ComandaSerializer(comanda).data, status=status.HTTP_201_CREATED)
 
 
+class PagamentsView(generics.GenericAPIView):
+    """Inicia el pagament del cost d'enviament d'una comanda a domicili (US29-T2).
+
+    Rep les mateixes dades que la confirmació d'una comanda, crea el pagament i
+    la sessió de Stripe Checkout i retorna l'adreça on l'usuari ha de pagar. La
+    comanda encara no es crea: es crearà quan Stripe confirmi el pagament.
+    """
+
+    serializer_class = IniciPagamentSerializer
+    permission_classes = [EsUsuariActiu]
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        dades = serializer.validated_data
+
+        try:
+            pagament, url = inicia_pagament(
+                request.user,
+                dades["biblioteca"],
+                dades["llibres"],
+                dades["adreca_lliurament"],
+            )
+        except LlibresSenseEstoc as error:
+            return Response(
+                {"llibres": [SENSE_ESTOC], "sense_estoc": error.ids_llibres},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PagamentNoDisponible:
+            return Response(
+                {"detail": PAGAMENT_NO_DISPONIBLE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        return Response(
+            PagamentSerializer(pagament, context={"url_pagament": url}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PagamentView(generics.RetrieveAPIView):
+    """Estat d'un pagament de l'usuari, per saber com ha acabat (US29-T3).
+
+    Un pagament d'un altre usuari rep el mateix 404 que un que no existeix.
+    """
+
+    serializer_class = EstatPagamentSerializer
+    permission_classes = [EsUsuariActiu]
+
+    def get_queryset(self):
+        return Pagament.objects.filter(usuari=self.request.user)
+
+
+class AvisStripeView(APIView):
+    """Webhook on Stripe avisa de com ha anat cada pagament (US29-T3).
+
+    No porta token: és Stripe qui crida, i només s'accepten els avisos amb una
+    signatura vàlida. Si Stripe repeteix un avís, no es torna a fer res. Els
+    avisos que no fan res aquí també reben 200, perquè Stripe no els reintenti.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        try:
+            avis = verifica_avis(request.body, request.headers.get("Stripe-Signature", ""))
+        except AvisNoValid:
+            return Response(status=status.HTTP_400_BAD_REQUEST)
+
+        tipus = avis["type"]
+        sessio = avis["data"]["object"]
+        if tipus in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+            # Amb un mètode de pagament asíncron, la sessió es completa abans de
+            # cobrar: la comanda es crea quan arriba l'avís del cobrament.
+            if sessio.get("payment_status") == "paid":
+                confirma_pagament(sessio["id"], sessio.get("payment_intent"))
+        elif tipus == "checkout.session.expired":
+            tanca_pagament(sessio["id"], Pagament.Estat.CANCELLAT, MOTIU_SESSIO_CADUCADA)
+        elif tipus == "checkout.session.async_payment_failed":
+            tanca_pagament(sessio["id"], Pagament.Estat.FALLIT, MOTIU_PAGAMENT_REBUTJAT)
+
+        return Response(status=status.HTTP_200_OK)
+
+
 class CostEnviamentView(generics.GenericAPIView):
     """Cost de cada tipus de lliurament, per mostrar-lo abans de confirmar (US7)."""
 
@@ -108,8 +215,9 @@ class CostEnviamentView(generics.GenericAPIView):
 class CancellarComandaView(generics.GenericAPIView):
     """L'usuari cancel·la una comanda seva que encara no ha sortit (US20-T1).
 
-    La comanda passa a "cancel·lada" i els exemplars tornen a la biblioteca.
-    Contracte a `docs/api-comandes.md`.
+    La comanda passa a "cancel·lada" i els exemplars tornen a la biblioteca. Si
+    l'enviament s'havia pagat, se'n retorna l'import (US29-T4). Contracte a
+    `docs/api-comandes.md`.
     """
 
     permission_classes = [EsUsuariActiu]

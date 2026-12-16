@@ -102,15 +102,14 @@ def test_cada_notificacio_va_a_la_seva_comanda(lector, biblioteca, llibre):
 
 
 @pytest.mark.django_db
-def test_el_recorregut_complet_a_traves_de_l_api(lector, biblioteca, llibre):
+def test_el_recorregut_complet_a_traves_de_l_api(lector, biblioteca, llibre, paga_comanda):
     repartidor = crea_usuari("jordi@example.com", Usuari.Role.REPARTIDOR, nom="Jordi")
     client = APIClient()
     client.force_authenticate(lector)
 
-    confirmada = client.post(
-        "/api/prestecs/comandes/", {"biblioteca": biblioteca.pk, "llibres": [llibre.pk]}, format="json"
-    )
-    comanda = Comanda.objects.get(pk=confirmada.json()["id"])
+    # La comanda és a domicili: es crea pagant l'enviament (US29).
+    confirmada = paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk])
+    comanda = Comanda.objects.get(pk=confirmada["id"])
     notificacions = client.get("/api/prestecs/notificacions/").json()
     assert [(n["text"], n["llegida"], n["comanda"]) for n in notificacions] == [
         (text_notificacio(Estat.REBUDA), False, comanda.pk)

@@ -7,13 +7,17 @@ de prova a US6-T9. Qualsevol canvi d'aquest document passa per pull request i s'
 **Estat**: esborrany. Les decisions pendents del Product Owner són al final del document.
 
 Aquest document és la base de les comandes. Les US7 (tipus de lliurament), US8 (estat i notificacions), US10
-(comandes de la biblioteca), US15 (comanda llesta) i US20 (cancel·lar) hi afegeixen els seus endpoints quan es facin.
+(comandes de la biblioteca), US15 (comanda llesta), US20 (cancel·lar) i US29 (pagament de l'enviament) hi afegeixen
+els seus endpoints quan es facin.
 
 ## Resum
 
 | Mètode i ruta | Per a què serveix | Es defineix a |
 |---|---|---|
-| `POST /api/prestecs/comandes/` | Confirma una comanda amb un o més llibres. | US6 (aquest document) |
+| `POST /api/prestecs/comandes/` | Confirma una comanda de recollida amb un o més llibres. | US6 (aquest document) |
+| `POST /api/prestecs/pagaments/` | Inicia el pagament de l'enviament d'una comanda a domicili. | US29-T2 |
+| `GET /api/prestecs/pagaments/<id>/` | Diu com ha acabat un pagament de l'usuari. | US29-T3 |
+| `POST /api/prestecs/pagaments/webhook/` | Avisos de Stripe; el frontend no el crida. | US29-T3 |
 | `GET /api/prestecs/comandes/cost-enviament/` | Cost de cada tipus de lliurament. | US7-T1 |
 | `GET /api/prestecs/comandes/` | Llista les comandes de l'usuari amb el seu estat. | US8-T3 |
 | `POST /api/prestecs/comandes/<id>/cancellar/` | Cancel·la una comanda que encara no ha sortit. | US20-T1 |
@@ -36,6 +40,10 @@ Tots els endpoints requereixen la capçalera `Authorization: Bearer <access>` (v
 | Sense la capçalera `Authorization`, o amb un token invàlid o caducat | 401 | La de `docs/api-auth.md`. |
 | Fer servir les rutes de comandes (crear, llistar o cancel·lar) o de notificacions de l'usuari sense el rol `usuari` (biblioteca o repartidor) | 403 | `{"detail": "No té permisos per realitzar aquesta acció."}` |
 | Fer servir una ruta `/biblioteca/` sense ser una biblioteca activa | 403 | `{"detail": "No té permisos per realitzar aquesta acció."}` |
+| Fer servir les rutes de pagaments sense el rol `usuari` | 403 | `{"detail": "No té permisos per realitzar aquesta acció."}` |
+
+L'única excepció és el webhook de Stripe (`/pagaments/webhook/`): no porta token, perquè el crida Stripe, i només
+accepta els avisos amb una signatura vàlida (vegeu [Avisos de Stripe](#avisos-de-stripe)).
 
 ## Estats de la comanda
 
@@ -129,6 +137,11 @@ cost que l'usuari va veure.
 La llista de llibres que l'usuari va afegint la guarda el frontend. Quan l'usuari confirma la comanda, el frontend
 l'envia sencera amb aquesta petició, i és llavors quan es comprova l'estoc i es reserven els exemplars.
 
+Des de la US29, aquest endpoint només crea comandes de recollida. Una comanda a domicili es confirma pagant
+l'enviament (vegeu [Pagar l'enviament](#pagar-lenviament-duna-comanda-a-domicili-us29)): la crea el backend quan
+Stripe confirma el pagament. Com que `domicili` és el tipus per defecte, el frontend ha d'enviar sempre
+`"tipus_lliurament": "recollida"` en aquesta petició.
+
 Les biblioteques que tenen cada llibre en estoc les dona l'endpoint de la US5.
 
 ### Petició
@@ -174,6 +187,7 @@ contractes.
 | Algun llibre no té exemplars disponibles a la biblioteca | `llibres` | `Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera` |
 | `tipus_lliurament` no és `domicili` ni `recollida` | `tipus_lliurament` | `Tria lliurament a domicili o recollida a la biblioteca.` |
 | `domicili` sense adreça, ni a la petició ni al perfil | `adreca_lliurament` | `Indica l'adreça de lliurament.` |
+| `domicili`, o sense `tipus_lliurament`, amb la resta de dades correctes | `tipus_lliurament` | `Per demanar una comanda a domicili, primer has de pagar l'enviament.` |
 
 Els missatges del límit i de l'estoc són literals dels criteris d'acceptació de la US6 i els tests els comproven
 exactament (US6-T4). Es mantenen tal com els va escriure el Product Owner.
@@ -208,6 +222,136 @@ Requereix un usuari amb el rol `usuari`, igual que confirmar la comanda.
   "recollida": "0.00"
 }
 ```
+
+## Pagar l'enviament d'una comanda a domicili (US29)
+
+Una comanda a domicili només es crea si l'usuari ha pagat el cost d'enviament. El pagament es fa a Stripe Checkout,
+en mode de prova (vegeu [US29-T1](#us29-t1--proveïdor-de-pagament)): el frontend no recull cap dada de targeta.
+
+1. El frontend envia la comanda a `POST /api/prestecs/pagaments/`. El backend comprova les dades i l'estoc, crea el
+   pagament i retorna `url_pagament`, l'adreça de Stripe on l'usuari ha de pagar.
+2. El frontend porta l'usuari a `url_pagament`.
+3. Quan l'usuari paga, Stripe avisa el backend pel webhook i el backend crea la comanda i reserva els exemplars.
+   Stripe torna l'usuari al frontend, a `/pagament/correcte?pagament=<id>`. Si l'usuari desisteix, el torna a
+   `/pagament/cancellat?pagament=<id>`.
+4. El frontend consulta `GET /api/prestecs/pagaments/<id>/` per saber com ha acabat i ho mostra.
+
+### Estats del pagament
+
+| Estat | Quan | Comanda |
+|---|---|---|
+| `pendent` | S'ha creat i l'usuari encara no ha pagat, o Stripe encara no n'ha avisat. | Encara no n'hi ha. |
+| `pagat` | Stripe ha cobrat l'import i s'ha creat la comanda. | La comanda creada. |
+| `fallit` | El pagament no s'ha pogut fer, o s'ha cobrat però en aquell moment ja no quedava estoc (vegeu més avall). | No n'hi ha. |
+| `cancellat` | L'usuari no ha pagat i la sessió de Stripe ha caducat (24 hores). | No n'hi ha. |
+| `retornat` | S'havia pagat i s'ha retornat l'import perquè l'usuari ha cancel·lat la comanda (US29-T4). | La comanda, cancel·lada. |
+
+Que l'usuari tanqui la pàgina de Stripe o torni enrere no canvia l'estat: el pagament es queda `pendent` fins que la
+sessió caduca. El frontend pot oferir de tornar-ho a provar, que crea un pagament nou.
+
+### Iniciar el pagament
+
+`POST /api/prestecs/pagaments/`
+
+La petició és la mateixa que per [confirmar una comanda](#petició), amb `tipus_lliurament` `domicili` o sense
+enviar-lo. L'import no s'envia: el backend cobra el cost d'enviament configurat (`COST_ENVIAMENT_DOMICILI`, vegeu
+P8), i qualsevol import que vingui a la petició s'ignora.
+
+```json
+{
+  "biblioteca": 3,
+  "llibres": [7, 9],
+  "adreca_lliurament": "C/ de la Muntanya 12, 08035 Barcelona"
+}
+```
+
+**201 Created**
+
+```json
+{
+  "id": 15,
+  "estat": "pendent",
+  "cost_enviament": "2.50",
+  "url_pagament": "https://checkout.stripe.com/c/pay/cs_test_..."
+}
+```
+
+En aquest moment es comprova que hi ha estoc, però encara no es reserva cap exemplar: es reserven quan es crea la
+comanda, després de pagar. Cada petició crea un pagament nou.
+
+**Errors**
+
+| Cas | Estat | Resposta |
+|---|---|---|
+| Les mateixes dades invàlides que en [confirmar una comanda](#errors) | 400 | Els mateixos missatges, agrupats per camp. |
+| Algun llibre no té exemplars disponibles | 400 | El mateix cos amb `llibres` i `sense_estoc` que en confirmar una comanda. No es crea el pagament. |
+| `tipus_lliurament` és `recollida` | 400 | `{"tipus_lliurament": ["Les comandes de recollida a la biblioteca no tenen cap pagament."]}` |
+| El backend no té una clau de prova de Stripe, o Stripe no respon | 503 | `{"detail": "Ara mateix no es pot pagar. Torna-ho a provar d'aquí a una estona."}` |
+
+Si és Stripe qui falla, el pagament queda `fallit` i no es crea la comanda.
+
+### Consultar un pagament
+
+`GET /api/prestecs/pagaments/<id>/`
+
+Només per al lector que ha fet el pagament. El d'un altre usuari, o un que no existeix, rep **404**.
+
+**200 OK**
+
+```json
+{
+  "id": 15,
+  "estat": "pagat",
+  "cost_enviament": "2.50",
+  "motiu": "",
+  "comanda": 42
+}
+```
+
+| Camp | Tipus | Descripció |
+|---|---|---|
+| `estat` | text | Un dels [estats del pagament](#estats-del-pagament). |
+| `motiu` | text | Per què el pagament no ha acabat en una comanda, o per què s'ha retornat. Buit si s'ha pagat. El frontend el mostra tal com ve. |
+| `comanda` | enter o `null` | `id` de la comanda creada, amb el format de [Comanda](#comanda) a `GET /api/prestecs/comandes/`. |
+
+Motius possibles:
+
+| Estat | `motiu` |
+|---|---|
+| `fallit` | `El pagament no s'ha pogut fer.` |
+| `fallit` | `Mentre pagaves s'han esgotat alguns dels llibres. No s'ha creat la comanda i se't retornarà l'import.` |
+| `cancellat` | `El pagament no s'ha completat a temps i s'ha cancel·lat.` |
+| `retornat` | `Has cancel·lat la comanda i se t'ha retornat l'import de l'enviament.` |
+
+Quan Stripe torna l'usuari a `/pagament/correcte`, l'avís del webhook pot arribar uns segons més tard. Si el pagament
+encara és `pendent`, el frontend ha de tornar a consultar-lo al cap d'una estona.
+
+### Avisos de Stripe
+
+`POST /api/prestecs/pagaments/webhook/`
+
+El crida Stripe, no el frontend. No porta token: el backend comprova la capçalera `Stripe-Signature` amb el secret
+`STRIPE_WEBHOOK_SECRET`. Un avís sense signatura, amb una signatura que no és vàlida o massa antiga, o sense el secret
+configurat al backend, rep **400** i no fa res.
+
+| Avís de Stripe | Què fa el backend |
+|---|---|
+| `checkout.session.completed` amb el pagament cobrat | Crea la comanda a domicili amb les dades del pagament, reserva els exemplars i el pagament passa a `pagat`. |
+| `checkout.session.completed` sense cobrar encara (pagaments asíncrons) | Res: espera l'avís següent. |
+| `checkout.session.async_payment_succeeded` | El mateix que un pagament cobrat. |
+| `checkout.session.async_payment_failed` | El pagament passa a `fallit`. |
+| `checkout.session.expired` | El pagament passa a `cancellat`. |
+
+Els altres avisos reben **200** i no fan res. Només canvia un pagament `pendent`: si Stripe repeteix un avís, no es
+crea cap altra comanda.
+
+La comanda que es crea és com la de [confirmar una comanda](#resposta-correcta): estat `rebuda`, la notificació de
+comanda rebuda, els llibres en l'ordre en què l'usuari els va triar i el cost que s'ha cobrat, encara que la tarifa
+hagi canviat mentrestant.
+
+Si mentre l'usuari pagava s'ha esgotat algun dels llibres, no es crea la comanda: el pagament passa a `fallit` amb el
+motiu corresponent i el backend demana a Stripe que retorni l'import. Si Stripe no pot fer la devolució en aquell
+moment, queda al registre d'errors del backend perquè algú la faci des del tauler de Stripe.
 
 ## Les meves comandes
 
@@ -424,6 +568,11 @@ forat torna a estar lliure per a altres comandes (US20-T8).
 
 El missatge de quan la comanda ja ha sortit és literal dels criteris d'acceptació de la US20.
 
+Si l'enviament de la comanda s'havia pagat (US29-T4, PR #712), en cancel·lar-la el backend demana a Stripe que en
+retorni l'import i el pagament passa a `retornat`. La resposta és la mateixa. Si Stripe no pot fer la devolució en
+aquell moment, la comanda es cancel·la igualment, el pagament continua `pagat` i queda al registre d'errors del
+backend perquè algú la faci des del tauler de Stripe. Les comandes de recollida no tenen res a retornar.
+
 ## Assignació a un repartidor
 
 No té endpoint propi: el backend assigna les comandes `preparada` als repartidors (US14-T3), i la ruta del dia del
@@ -455,8 +604,12 @@ moment, d'aquests camps les respostes de l'API només mostren la `data_lliuramen
    La comanda es desa al navegador (`localStorage`) per a cada usuari, i es conserva encara que es tanqui la pestanya.
 2. Abans d'enviar, el frontend avisa si se supera el límit amb el mateix missatge. L'usuari tria domicili (amb
    l'adreça del perfil o una altra) o recollida, i veu el cost de cada opció (US7-T3).
-3. En confirmar, envia el `POST`. Si rep un 400, mostra els missatges i marca els llibres de `sense_estoc` amb l'opció
-   d'apuntar-se a la llista d'espera (US6-T7).
+3. En confirmar una recollida, envia `POST /api/prestecs/comandes/`. En confirmar una comanda a domicili, inicia el
+   pagament amb `POST /api/prestecs/pagaments/` i porta l'usuari a `url_pagament` (US29-T7). En tots dos casos, si
+   rep un 400, mostra els missatges i marca els llibres de `sense_estoc` amb l'opció d'apuntar-se a la llista
+   d'espera (US6-T7).
+4. Després de pagar, Stripe torna l'usuari a `/pagament/correcte` o `/pagament/cancellat` amb l'`id` del pagament.
+   El frontend en consulta l'estat i mostra la comanda creada o el `motiu` (US29-T7).
 
 ## Decisions pendents
 
@@ -484,3 +637,66 @@ s'actualitzen aquí i al model abans d'implementar la resta d'endpoints.
   sistema sol en marcar-les com a llestes, amb l'ordre `assigna_comandes` per a les que es queden sense repartidor.
   Cada lliurament ocupa 30 minuts i es busca a partir de l'endemà. En assignar-la, la comanda entra a la ruta del dia
   del repartidor (vegeu `docs/api-repartidor.md`).
+
+## US29-T1 — Proveïdor de pagament
+
+Per a la US29 es tria **Stripe**, començant pel sandbox i Stripe Checkout allotjat.
+L'abast d'US29 és exclusivament el mode de prova: tots els pagaments seran
+simulats, no mouran diners ni generaran comissions de processament. La selecció
+prioritza una integració web amb fluxos de prova de pagament correcte, fallit,
+autenticació i reemborsament, i evita recollir dades de targeta al frontend de
+bookit.
+
+| Proveïdor | Proves i integració | Cost publicat per una targeta de consum de l'EEE en un pagament de 2,50 € |
+|---|---|---|
+| Stripe | Sandbox aïllat, targetes de prova i Checkout allotjat; l'endpoint pot validar la signatura dels webhooks. | 1,5 % + 0,25 € = 0,2875 € (aprox. 0,29 €). |
+| Mollie | Clau de prova, Checkout allotjat i webhooks; bon suport de mètodes locals com Bizum. | 1,8 % + 0,25 € = 0,295 €. |
+| PayPal | Sandbox amb comptes simulats; API i credencials de sandbox separades de live. | Tarifa nacional publicada del 2,9 % + 0,35 € = 0,4225 €. |
+| Redsys | Sandbox de TPV; la integració habitual depèn del comerç i de l'entitat bancària. El compte de prova temporal indicat per Redsys dura 7 dies. | Depèn de l'acord amb l'entitat bancària. |
+
+Stripe és lleugerament més barat que Mollie per la categoria comparada i té
+proves oficials de pagaments correctes, errors, 3D Secure i reemborsaments.
+PayPal té una comissió fixa més alta per a l'import petit de l'enviament.
+Redsys és una alternativa propera al mercat local, però afegeix dependència
+d'un TPV i de l'entitat bancària. Les comissions són les tarifes públiques
+consultades el 14/12/2026; depenen del tipus i origen del mètode de pagament i
+cal revisar-les abans d'un desplegament real. Sobre els 2,50 € actuals, la
+comissió estàndard de Stripe representa aproximadament l'11,5 % de l'import;
+la selecció del proveïdor no canvia P8 ni decideix qui assumeix aquesta
+comissió.
+
+### Configuració i límits de l'entorn de prova
+
+- En local, `STRIPE_SECRET_KEY` conté una clau del sandbox (`sk_test_...`) i
+  `STRIPE_WEBHOOK_SECRET` el secret de signatura de l'endpoint de prova
+  (`whsec_...`). Els valors d'exemple són a `.env.example`.
+- En el Render Web Service del backend, afegiu aquestes dues variables com a
+  secrets de prova. El secret del webhook només es pot obtenir després de
+  crear l'endpoint quan T2/T3 en defineixin la ruta.
+- La configuració de l'aplicació per a US29 només ha d'acceptar claus `sk_test_`
+  i secrets de webhooks de prova. No configureu claus `sk_live_...` o
+  `pk_live_...` ni activeu cobraments reals.
+- Stripe Checkout allotjat torna al frontend amb l'URL de la sessió; bookit no
+  necessita una clau publicable ni cap clau `VITE_`. Les claus privades mai no
+  s'envien al navegador.
+- El backend ha de calcular l'import amb `COST_ENVIAMENT_DOMICILI`, no confiar
+  en un import enviat pel client, i crear la comanda només després de validar
+  la notificació signada de pagament correcte. Aquest flux es concreta a T2/T3.
+- Per començar, un membre de l'equip amb accés al compte Stripe ha de crear o
+  seleccionar el sandbox al Dashboard, copiar-ne les claus de prova a `.env` i
+  configurar-ne els secrets a Render. No s'han creat comptes ni claus
+  personals com a part del canvi al repositori.
+- Feu servir només targetes de prova; no feu servir targetes reals. Les claus
+  de prova i el secret `whsec_...` són secrets igualment: no s'han de
+  versionar ni registrar en logs.
+
+Fonts oficials consultades el 14/12/2026:
+
+- [Preus de Stripe a Espanya](https://stripe.com/es/pricing) i
+  [proves de Stripe](https://docs.stripe.com/testing?locale=es-ES).
+- [Preus de Mollie a Espanya](https://www.mollie.com/es/pricing) i
+  [documentació del mode de prova](https://docs.mollie.com/reference/testing).
+- [Tarifes de PayPal a Espanya](https://paypalmanager-v2.paypal.com/es/business/fees) i
+  [guia del sandbox](https://developer.paypal.com/sandbox-testing/overview/).
+- [Entorns de prova de Redsys](https://pagosonline.redsys.es/desarrolladores-inicio/integrate-con-nosotros/tarjetas-y-entornos-de-prueba/).
+- [Webhooks de Stripe](https://docs.stripe.com/webhooks?lang=python&locale=en-GB).
