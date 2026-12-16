@@ -5,6 +5,7 @@ const URL_COSTOS = "**/api/prestecs/comandes/cost-enviament/";
 const URL_PAGAMENTS = "**/api/prestecs/pagaments/";
 const URL_COMANDES = "**/api/prestecs/comandes/";
 const URL_NOTIFICACIONS = "**/api/prestecs/notificacions/";
+const URL_ADRECES = "**/api/usuaris/adreces/";
 const URL_CHECKOUT = "https://checkout.stripe.com/c/pay/cs_test_e2e";
 const LLIBRE = {
   id: 7,
@@ -47,6 +48,10 @@ async function prepararUsuari(page) {
       contentType: "application/json",
       body: JSON.stringify({ domicili: "2.50", recollida: "0.00" }),
     });
+  });
+  // La cistella busca l'adreça predeterminada (US33): sense cap, fa servir la del perfil.
+  await page.route(URL_ADRECES, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
 }
 

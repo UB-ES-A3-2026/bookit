@@ -7,6 +7,7 @@ import { test, expect } from "@playwright/test";
 
 const API = "**/api/prestecs";
 const URL_TILES = "**/geoserveis.icgc.cat/**";
+const URL_ADRECES = "**/api/usuaris/adreces/";
 const TILE_TRANSPARENT = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN8sAAAAASUVORK5CYII=",
   "base64",
@@ -55,6 +56,8 @@ async function simula(page, gets, posts = {}) {
   await page.route(URL_TILES, (ruta) =>
     ruta.fulfill({ status: 200, contentType: "image/png", body: TILE_TRANSPARENT }),
   );
+  // Els préstecs busquen l'adreça predeterminada (US33): sense cap, fan servir la del perfil.
+  await page.route(URL_ADRECES, (ruta) => json(ruta, []));
   return peticions;
 }
 
