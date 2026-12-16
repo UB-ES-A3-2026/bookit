@@ -390,6 +390,46 @@ class PerfilUsuariSerializer(serializers.ModelSerializer):
         return UsuariActualSerializer(instance).data
 
 
+class UbicacioBibliotecaSerializer(serializers.ModelSerializer):
+    """Ubicació de la biblioteca autenticada. Contracte a `docs/api-compte.md`.
+
+    La biblioteca hi pot canviar el carrer i el número. Si l'adreça canvia, es
+    tornen a calcular les coordenades com fa l'administrador: si no es troben,
+    l'adreça es desa igualment i les coordenades queden buides. El nom i les
+    coordenades no es poden canviar per aquí.
+    """
+
+    nom = serializers.CharField(read_only=True)
+    carrer = serializers.CharField(
+        max_length=255,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    numero_porta = serializers.CharField(max_length=20, allow_blank=True, required=False)
+    latitud = serializers.DecimalField(max_digits=9, decimal_places=6, read_only=True)
+    longitud = serializers.DecimalField(max_digits=9, decimal_places=6, read_only=True)
+
+    class Meta:
+        model = Biblioteca
+        fields = ("nom", "carrer", "numero_porta", "latitud", "longitud")
+
+    def update(self, instance, validated_data):
+        ha_canviat = any(
+            valor != getattr(instance, camp) for camp, valor in validated_data.items()
+        )
+        if not ha_canviat:
+            return instance
+
+        with transaction.atomic():
+            usuari_actiu_bloquejat(instance.usuari)
+            for camp, valor in validated_data.items():
+                setattr(instance, camp, valor)
+            instance.save(update_fields=list(validated_data))
+
+        # Fora de la transacció: la geocodificació és una petició externa lenta.
+        instance.calcula_coordenades()
+        return instance
+
+
 class RenovacioTokenSerializer(TokenRefreshSerializer):
     """Renovació del token d'accés que també rebutja els comptes esborrats.
 

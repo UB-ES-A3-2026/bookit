@@ -21,6 +21,7 @@ from rest_framework.status import (
 )
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from cataleg.permisos import EsBibliotecaActiva
 from prestecs.permisos import EsUsuariActiu
 from usuaris.esborrat import CompteNoEsborrable, esborra_compte
 from usuaris.models import Adreca, FranjaDisponibilitat, Usuari
@@ -35,6 +36,7 @@ from usuaris.serializers import (
     FrangesSerializer,
     RepartidorRegistreSerializer,
     PerfilUsuariSerializer,
+    UbicacioBibliotecaSerializer,
     UsuariActualSerializer,
     UsuariRegistreSerializer,
     ContrasenyaOblidadaSerializer,
@@ -104,6 +106,22 @@ class UsuariActualView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class UbicacioBibliotecaView(generics.RetrieveUpdateAPIView):
+    """Ubicació de la biblioteca autenticada. Contracte a `docs/api-compte.md`.
+
+    `GET` retorna el nom, el carrer, el número i les coordenades. `PATCH` canvia
+    el carrer o el número i torna a calcular les coordenades. Només per a una
+    biblioteca activa: els altres rols reben 403 i sense token, 401.
+    """
+
+    permission_classes = [EsBibliotecaActiva]
+    serializer_class = UbicacioBibliotecaSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get_object(self):
+        return self.request.user.biblioteca
 
 
 class RegistreRepartidorView(generics.CreateAPIView):
