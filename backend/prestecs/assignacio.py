@@ -10,6 +10,10 @@ parades: la recollida a la biblioteca i el lliurament (US12-T12).
 
 Les comandes de recollida no s'assignen: no les porta cap repartidor, sinó que
 l'usuari les recull a la biblioteca (US7-T8, US14-T10).
+
+Les devolucions amb recollida a casa (US9-T3) es reparteixen igual: ocupen un
+forat del repartidor i entren a la seva ruta amb dues parades, la recollida a
+casa de l'usuari i el lliurament a la biblioteca.
 """
 
 from datetime import datetime, timedelta
@@ -19,7 +23,7 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from prestecs.models import Comanda, Parada, Ruta
+from prestecs.models import Comanda, Devolucio, Parada, Ruta
 from prestecs.rutes import calcula_i_desaa_ordre_ruta
 from usuaris.models import FranjaDisponibilitat, PerfilRepartidor
 
@@ -148,19 +152,7 @@ def millor_forat(repartidors, dia, durada):
     for franja in FranjaDisponibilitat.objects.filter(repartidor__in=repartidors, dia=dia.weekday()):
         franges.setdefault(franja.repartidor_id, []).append(franja)
 
-    ocupats = {}
-    lliuraments = (
-        Comanda.objects.filter(repartidor__perfil_repartidor__in=repartidors, data_lliurament=dia)
-        .exclude(estat=Comanda.Estat.CANCELLADA)
-        .exclude(hora_inici_lliurament__isnull=True)
-    )
-    for comanda in lliuraments:
-        ocupats.setdefault(comanda.repartidor_id, []).append(
-            (
-                datetime.combine(dia, comanda.hora_inici_lliurament),
-                datetime.combine(dia, comanda.hora_fi_lliurament),
-            )
-        )
+    ocupats = forats_ocupats(repartidors, dia)
 
     candidats = []
     for repartidor in repartidors:
@@ -174,6 +166,121 @@ def millor_forat(repartidors, dia, durada):
         return None
     inici, _, _, repartidor = min(candidats, key=lambda candidat: candidat[:3])
     return repartidor, inici
+
+
+def forats_ocupats(repartidors, dia):
+    """Hores que cada repartidor ja té ocupades aquell dia, per usuari del repartidor.
+
+    Hi compten els lliuraments de comandes i les recollides de devolucions a casa
+    (US9-T3), menys les cancel·lades.
+    """
+    ocupats = {}
+    lliuraments = (
+        Comanda.objects.filter(repartidor__perfil_repartidor__in=repartidors, data_lliurament=dia)
+        .exclude(estat=Comanda.Estat.CANCELLADA)
+        .exclude(hora_inici_lliurament__isnull=True)
+        .values_list("repartidor_id", "hora_inici_lliurament", "hora_fi_lliurament")
+    )
+    recollides = (
+        Devolucio.objects.filter(repartidor__perfil_repartidor__in=repartidors, data_recollida=dia)
+        .exclude(estat=Devolucio.Estat.CANCELLADA)
+        .exclude(hora_inici_recollida__isnull=True)
+        .values_list("repartidor_id", "hora_inici_recollida", "hora_fi_recollida")
+    )
+    for repartidor, inici, fi in [*lliuraments, *recollides]:
+        ocupats.setdefault(repartidor, []).append(
+            (datetime.combine(dia, inici), datetime.combine(dia, fi))
+        )
+    return ocupats
+
+
+def assigna_devolucio(devolucio, primer_dia=None):
+    """Assigna la recollida a casa d'una devolució a un repartidor (US9-T3).
+
+    Fa el mateix que `assigna_comanda`: busca el primer forat a partir de
+    `primer_dia` (per defecte, demà), hi posa la devolució i l'afegeix a la ruta
+    d'aquell dia del repartidor. Retorna `True` si l'ha assignada. Si no és una
+    recollida a casa programada, ja té repartidor o no hi ha cap forat, no la toca i
+    retorna `False`.
+    """
+    primer_dia = primer_dia or timezone.localdate() + timedelta(days=1)
+    durada = timedelta(minutes=settings.DURADA_LLIURAMENT_MINUTS)
+
+    with transaction.atomic():
+        repartidors = list(
+            PerfilRepartidor.objects.select_for_update(of=("self",))
+            .filter(estat=PerfilRepartidor.Estat.VALIDAT, usuari__is_active=True)
+            .order_by("pk")
+        )
+        actual = Devolucio.objects.select_for_update().get(pk=devolucio.pk)
+        if (
+            actual.estat != Devolucio.Estat.PROGRAMADA
+            or actual.tipus != Devolucio.Tipus.DOMICILI
+            or actual.repartidor_id is not None
+        ):
+            return False
+
+        for dies in range(DIES_A_BUSCAR):
+            dia = primer_dia + timedelta(days=dies)
+            forat = millor_forat(repartidors, dia, durada)
+            if forat is None:
+                continue
+
+            repartidor, inici = forat
+            actual.repartidor_id = repartidor.usuari_id
+            actual.data_recollida = dia
+            actual.hora_inici_recollida = inici.time()
+            actual.hora_fi_recollida = (inici + durada).time()
+            actual.save(
+                update_fields=["repartidor", "data_recollida", "hora_inici_recollida", "hora_fi_recollida"]
+            )
+            afegeix_devolucio_a_la_ruta(actual)
+            for camp in ("repartidor_id", "data_recollida", "hora_inici_recollida", "hora_fi_recollida"):
+                setattr(devolucio, camp, getattr(actual, camp))
+            return True
+    return False
+
+
+def afegeix_devolucio_a_la_ruta(devolucio):
+    """Posa una devolució assignada a la ruta del dia del seu repartidor (US9-T3).
+
+    Com `afegeix_a_la_ruta`, però amb les parades de la devolució: primer la
+    recollida a casa de l'usuari i després el lliurament a la biblioteca.
+    """
+    ruta, _ = Ruta.objects.get_or_create(
+        repartidor_id=devolucio.repartidor_id, data=devolucio.data_recollida
+    )
+    seguent = (ruta.parades.aggregate(Max("ordre"))["ordre__max"] or 0) + 1
+    for posicio, tipus in enumerate((Parada.Tipus.RECOLLIDA, Parada.Tipus.LLIVRAMENT)):
+        parada, creada = Parada.objects.get_or_create(
+            ruta=ruta, devolucio=devolucio, tipus=tipus, defaults={"ordre": seguent + posicio}
+        )
+        if not creada and parada.estat in (Parada.Estat.FALLIDA, Parada.Estat.CANCELLADA):
+            parada.estat = Parada.Estat.PENDENT
+            parada.motiu = ""
+            parada.save(update_fields=["estat", "motiu"])
+
+    calcula_i_desaa_ordre_ruta(ruta)
+    return ruta
+
+
+def assigna_devolucions_pendents(primer_dia=None):
+    """Prova d'assignar les recollides a casa programades que encara no tenen repartidor.
+
+    Les més antigues van primer. Retorna quantes s'han assignat i quantes no.
+    """
+    assignades = sense_repartidor = 0
+    pendents = Devolucio.objects.filter(
+        estat=Devolucio.Estat.PROGRAMADA,
+        tipus=Devolucio.Tipus.DOMICILI,
+        repartidor__isnull=True,
+    ).order_by("creada", "id")
+    for devolucio in pendents:
+        if assigna_devolucio(devolucio, primer_dia):
+            assignades += 1
+        else:
+            sense_repartidor += 1
+    return assignades, sense_repartidor
 
 
 def primer_forat(dia, franges, ocupats, durada):

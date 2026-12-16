@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useSessioStore } from "../stores/sessio.js";
+import { llistaLlibresInici } from "../services/cataleg.js";
 import MenuUsuari from "../components/MenuUsuari.vue";
 import NotificacionsCapcalera from "../components/NotificacionsCapcalera.vue";
 import bibliotecaImage from "../assets/biblioteca.jpg";
@@ -23,6 +24,59 @@ function cercaLlibres() {
   }
   router.push({ name: "cerca", query: { q: text } });
 }
+
+// Catàleg de la pantalla d'inici (US22): es carrega pàgina a pàgina a mesura
+// que la llista es desplaça cap a la dreta.
+const llibres = ref([]);
+const paginaCataleg = ref(0);
+const hiHaMesLlibres = ref(true);
+const carregantCataleg = ref(false);
+const errorCataleg = ref("");
+
+// Quan falten menys d'aquests píxels per arribar al final, es demana la pàgina següent.
+const MARGE_CARREGA = 200;
+
+async function carregaLlibres() {
+  if (carregantCataleg.value || !hiHaMesLlibres.value) {
+    return;
+  }
+
+  carregantCataleg.value = true;
+  errorCataleg.value = "";
+  try {
+    const dades = await llistaLlibresInici(paginaCataleg.value + 1);
+    llibres.value.push(...dades.results);
+    paginaCataleg.value += 1;
+    hiHaMesLlibres.value = Boolean(dades.next);
+  } catch {
+    errorCataleg.value =
+      "No s'ha pogut carregar el catàleg. Torna-ho a provar més tard.";
+  } finally {
+    carregantCataleg.value = false;
+  }
+}
+
+function enDesplacarCataleg(event) {
+  const llista = event.target;
+  const restant = llista.scrollWidth - llista.scrollLeft - llista.clientWidth;
+  if (restant <= MARGE_CARREGA) {
+    carregaLlibres();
+  }
+}
+
+function rutaDetall(llibre) {
+  return {
+    name: "detall-llibre",
+    params: { id: llibre.id },
+    query: {
+      titol: llibre.titol,
+      autor: llibre.autor,
+      portada: llibre.portada || "",
+    },
+  };
+}
+
+onMounted(carregaLlibres);
 </script>
 
 <template>
@@ -103,6 +157,61 @@ function cercaLlibres() {
           </button>
         </form>
       </div>
+    </section>
+
+    <section class="cataleg-inici" aria-labelledby="titol-cataleg-inici">
+      <div class="cataleg-inici__capcalera">
+        <p class="eyebrow">Catàleg</p>
+        <h2 id="titol-cataleg-inici">Descobreix llibres</h2>
+      </div>
+
+      <ul
+        v-if="llibres.length > 0"
+        class="cataleg-inici__llista"
+        aria-label="Llibres del catàleg"
+        tabindex="0"
+        @scroll="enDesplacarCataleg"
+      >
+        <li v-for="llibre in llibres" :key="llibre.id" class="llibre-inici">
+          <RouterLink class="llibre-inici__enllac" :to="rutaDetall(llibre)">
+            <img
+              v-if="llibre.portada"
+              class="llibre-inici__portada"
+              :src="llibre.portada"
+              :alt="`Portada de ${llibre.titol}`"
+              loading="lazy"
+            />
+            <span
+              v-else
+              class="llibre-inici__portada llibre-inici__portada--buida"
+              aria-hidden="true"
+            >{{ llibre.titol }}</span>
+            <strong class="llibre-inici__titol">{{ llibre.titol }}</strong>
+            <span class="llibre-inici__autor">{{ llibre.autor }}</span>
+            <span
+              class="llibre-inici__disponibilitat"
+              :class="{ 'llibre-inici__disponibilitat--no': !llibre.disponible }"
+            >
+              {{ llibre.disponible ? "Disponible" : "No disponible" }}
+            </span>
+          </RouterLink>
+        </li>
+      </ul>
+
+      <p v-if="carregantCataleg" class="cataleg-inici__estat" role="status">
+        Carregant llibres...
+      </p>
+      <div
+        v-else-if="errorCataleg"
+        class="cataleg-inici__estat cataleg-inici__estat--error"
+        role="alert"
+      >
+        <p>{{ errorCataleg }}</p>
+        <button type="button" @click="carregaLlibres">Tornar-ho a provar</button>
+      </div>
+      <p v-else-if="llibres.length === 0" class="cataleg-inici__estat">
+        Encara no hi ha cap llibre al catàleg.
+      </p>
     </section>
 
     <footer class="benefits" aria-label="Avantatges de bookit">
@@ -456,6 +565,121 @@ function cercaLlibres() {
 .benefit div span {
   color: #6b5d52;
   font-size: 0.75rem;
+}
+
+.cataleg-inici {
+  padding: 2.5rem max(1.25rem, calc((100% - 1170px) / 2)) 2rem;
+}
+
+.cataleg-inici__capcalera h2 {
+  margin: 0 0 1.25rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.8rem;
+  letter-spacing: -0.03em;
+}
+
+.cataleg-inici__capcalera .eyebrow {
+  margin-bottom: 0.4rem;
+}
+
+/* Una sola fila que es desplaça en horitzontal; cada llibre s'hi encaixa. */
+.cataleg-inici__llista {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0.25rem 0.25rem 1rem;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+}
+
+.cataleg-inici__llista:focus-visible {
+  outline: 2px solid #a00000;
+  outline-offset: 2px;
+}
+
+.llibre-inici {
+  flex: 0 0 10rem;
+  scroll-snap-align: start;
+}
+
+.llibre-inici__enllac {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.llibre-inici__enllac:focus-visible {
+  outline: 3px solid #ffbf47;
+  outline-offset: 3px;
+}
+
+.llibre-inici__portada {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 0.35rem;
+  border-radius: 0.4rem;
+  background: #eadcc6;
+  box-shadow: 0 0.4rem 0.9rem rgb(36 25 20 / 16%);
+  object-fit: cover;
+  transition: transform 0.2s ease;
+}
+
+.llibre-inici__enllac:hover .llibre-inici__portada {
+  transform: translateY(-3px);
+}
+
+.llibre-inici__portada--buida {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  box-sizing: border-box;
+  color: #5f0000;
+  font-family: Georgia, serif;
+  font-weight: 700;
+  text-align: center;
+}
+
+.llibre-inici__titol {
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.llibre-inici__autor {
+  color: #6b5d52;
+  font-size: 0.8rem;
+}
+
+.llibre-inici__disponibilitat {
+  color: #2f6b2f;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.llibre-inici__disponibilitat--no {
+  color: #8e8176;
+}
+
+.cataleg-inici__estat {
+  color: #6b5d52;
+}
+
+.cataleg-inici__estat--error {
+  color: #7d1713;
+}
+
+.cataleg-inici__estat button {
+  padding: 0.55rem 1rem;
+  border: 1px solid #980000;
+  border-radius: 0.45rem;
+  color: #980000;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
 }
 
 /* Amb la sessió iniciada, la cita no hi cap fins que la pantalla és ampla. */

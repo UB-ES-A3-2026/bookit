@@ -39,6 +39,66 @@ describe("caixa d'inici de sessió", () => {
     vi.clearAllMocks();
   });
 
+  it("obre el formulari de recuperació i mostra el missatge genèric", async () => {
+    api.post.mockResolvedValue({
+      data: {
+        detail:
+          "Si el compte existeix i està actiu, rebràs un correu amb les instruccions per canviar la contrasenya.",
+      },
+    });
+    const wrapper = muntaLogin();
+
+    await wrapper.get(".login-form__forgot").trigger("click");
+    expect(wrapper.find("#login-recuperacio-correu").exists()).toBe(true);
+
+    await wrapper.get("#login-recuperacio-correu").setValue("anna@example.cat");
+    await wrapper.get("form").trigger("submit");
+
+    expect(api.post).toHaveBeenCalledWith("/auth/contrasenya/oblidada/", {
+      correu: "anna@example.cat",
+    });
+    expect(wrapper.get(".login-form__confirmation").text()).toContain(
+      "Si el compte existeix i està actiu",
+    );
+  });
+
+  it("valida el correu abans de demanar la recuperació", async () => {
+    const wrapper = muntaLogin();
+    await wrapper.get(".login-form__forgot").trigger("click");
+
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.get("#login-recuperacio-error").text()).toBe(
+      "Aquest camp és obligatori.",
+    );
+
+    await wrapper.get("#login-recuperacio-correu").setValue("correu-invalid");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.get("#login-recuperacio-error").text()).toContain(
+      "adreça de correu electrònic vàlida",
+    );
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("mostra els errors de validació del backend a la recuperació", async () => {
+    api.post.mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          correu: ["Introduïu una adreça de correu electrònic vàlida."],
+        },
+      },
+    });
+    const wrapper = muntaLogin();
+    await wrapper.get(".login-form__forgot").trigger("click");
+
+    await wrapper.get("#login-recuperacio-correu").setValue("anna@example.cat");
+    await wrapper.get("form").trigger("submit");
+
+    expect(wrapper.get("#login-recuperacio-error").text()).toContain(
+      "adreça de correu electrònic vàlida",
+    );
+  });
+
   it("manté el botó desactivat fins que els dos camps són plens", async () => {
     const wrapper = muntaLogin();
     const boto = wrapper.get('button[type="submit"]');

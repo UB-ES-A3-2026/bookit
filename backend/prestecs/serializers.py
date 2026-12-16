@@ -2,7 +2,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from cataleg.models import Llibre
-from prestecs.models import Comanda, Notificacio, Prestec
+from prestecs.models import Comanda, Devolucio, Notificacio, Prestec
 from usuaris.models import Usuari
 
 # Missatges del contracte (docs/api-comandes.md). Els del límit i l'estoc són
@@ -77,15 +77,35 @@ class ComandaBibliotecaSerializer(ComandaSerializer):
 
 
 class PrestecSerializer(serializers.ModelSerializer):
-    """Un llibre que l'usuari té en préstec (US19-T2)."""
+    """Un llibre que l'usuari té en préstec (US19-T2), amb la devolució en curs (US9)."""
 
     llibre = LlibreComandaSerializer()
     biblioteca = serializers.SerializerMethodField()
     termini_superat = serializers.SerializerMethodField()
+    devolucio = serializers.SerializerMethodField()
 
     class Meta:
         model = Prestec
-        fields = ("id", "llibre", "biblioteca", "data_inici", "data_limit", "termini_superat")
+        fields = (
+            "id",
+            "llibre",
+            "biblioteca",
+            "data_inici",
+            "data_limit",
+            "termini_superat",
+            "devolucio",
+        )
+
+    def get_devolucio(self, prestec):
+        """La devolució programada o recollida d'aquest préstec, o None si no en té."""
+        # `devolucions_actives` ve del `Prefetch` de la vista; si no hi és, es consulta.
+        actives = getattr(prestec, "devolucions_actives", None)
+        if actives is None:
+            actives = prestec.devolucions.filter(estat__in=Devolucio.ESTATS_ACTIUS)
+        devolucio = next(iter(actives), None)
+        if devolucio is None:
+            return None
+        return {"id": devolucio.pk, "tipus": devolucio.tipus, "estat": devolucio.estat}
 
     def get_biblioteca(self, prestec):
         return {"id": prestec.biblioteca_id, "nom": prestec.biblioteca.biblioteca.nom}
@@ -160,11 +180,104 @@ class ConfirmacioComandaSerializer(serializers.Serializer):
 
 
 class NotificacioSerializer(serializers.ModelSerializer):
-    """Una notificació de l'usuari (US8-T3)."""
+    """Una notificació de l'usuari (US8-T3). És d'una comanda o d'una devolució (US9)."""
 
     class Meta:
         model = Notificacio
-        fields = ("id", "comanda", "text", "llegida", "creada")
+        fields = ("id", "comanda", "devolucio", "text", "llegida", "creada")
+
+
+# Missatges de la devolució (US9).
+LLISTA_PRESTECS_BUIDA = "Tria almenys un llibre per tornar."
+PRESTEC_REPETIT = "Un llibre no pot sortir dues vegades a la mateixa devolució."
+PRESTEC_INEXISTENT = "Algun dels préstecs no existeix."
+BIBLIOTEQUES_DIFERENTS = "Tots els llibres d'una devolució han de ser de la mateixa biblioteca."
+TIPUS_DEVOLUCIO_INVALID = "Tria portar els llibres a la biblioteca o la recollida a casa."
+ADRECA_RECOLLIDA_OBLIGATORIA = "Indica l'adreça on s'han de recollir els llibres."
+
+
+class ProgramacioDevolucioSerializer(serializers.Serializer):
+    """Dades per programar la devolució de préstecs de l'usuari (US9-T1)."""
+
+    prestecs = serializers.ListField(
+        error_messages={**ERRORS_OBLIGATORI, "not_a_list": PRESTEC_INEXISTENT},
+    )
+    tipus = serializers.ChoiceField(
+        choices=Devolucio.Tipus.choices,
+        error_messages={
+            **ERRORS_OBLIGATORI,
+            "invalid_choice": TIPUS_DEVOLUCIO_INVALID,
+        },
+    )
+    # Si no s'envia, és null o és buida, es fa servir l'adreça del perfil.
+    adreca_recollida = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=""
+    )
+
+    def validate_prestecs(self, ids):
+        """Retorna els préstecs oberts de l'usuari, en el mateix ordre."""
+        if not ids:
+            raise serializers.ValidationError(LLISTA_PRESTECS_BUIDA)
+        # `bool` és un `int` a Python, però `true` no és l'id de cap préstec.
+        if any(not isinstance(id_prestec, int) or isinstance(id_prestec, bool) for id_prestec in ids):
+            raise serializers.ValidationError(PRESTEC_INEXISTENT)
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError(PRESTEC_REPETIT)
+
+        # Un préstec d'un altre usuari o ja retornat es tracta com si no existís.
+        prestecs = (
+            Prestec.objects.filter(
+                pk__in=ids,
+                usuari=self.context["request"].user,
+                data_devolucio__isnull=True,
+            )
+            .select_related("biblioteca__biblioteca")
+            .in_bulk()
+        )
+        if len(prestecs) != len(ids):
+            raise serializers.ValidationError(PRESTEC_INEXISTENT)
+        if len({prestec.biblioteca_id for prestec in prestecs.values()}) > 1:
+            raise serializers.ValidationError(BIBLIOTEQUES_DIFERENTS)
+        return [prestecs[id_prestec] for id_prestec in ids]
+
+    def validate(self, dades):
+        if dades["tipus"] == Devolucio.Tipus.BIBLIOTECA:
+            dades["adreca_recollida"] = ""
+            return dades
+
+        adreca = (dades["adreca_recollida"] or self.context["request"].user.address).strip()
+        if not adreca:
+            raise serializers.ValidationError({"adreca_recollida": [ADRECA_RECOLLIDA_OBLIGATORIA]})
+        dades["adreca_recollida"] = adreca
+        return dades
+
+
+class PrestecDevolucioSerializer(serializers.ModelSerializer):
+    """Un préstec dins d'una devolució."""
+
+    llibre = LlibreComandaSerializer()
+
+    class Meta:
+        model = Prestec
+        fields = ("id", "llibre", "data_limit")
+
+
+class DevolucioSerializer(serializers.ModelSerializer):
+    """Format d'una devolució a les respostes de l'API (US9)."""
+
+    biblioteca = serializers.SerializerMethodField()
+    prestecs = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Devolucio
+        fields = ("id", "estat", "tipus", "biblioteca", "prestecs", "adreca_recollida", "creada")
+
+    def get_biblioteca(self, devolucio):
+        return {"id": devolucio.biblioteca_id, "nom": devolucio.biblioteca.biblioteca.nom}
+
+    def get_prestecs(self, devolucio):
+        prestecs = sorted(devolucio.prestecs.all(), key=lambda prestec: (prestec.data_limit, prestec.pk))
+        return PrestecDevolucioSerializer(prestecs, many=True).data
 
 
 def coordenada(valor):
@@ -180,11 +293,19 @@ class LlibreParadaSerializer(serializers.Serializer):
 
 
 class ParadaRutaSerializer(serializers.Serializer):
+    """Una parada de la ruta del repartidor.
+
+    És d'una comanda o d'una devolució recollida a casa (US9-T3): `comanda` i
+    `devolucio` diuen de quina és, i l'altre camp val `null`. `estat` és el de la
+    comanda o el de la devolució.
+    """
+
     id = serializers.IntegerField(read_only=True)
     ordre = serializers.IntegerField(read_only=True)
     tipus = serializers.CharField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
-    estat = serializers.CharField(source="comanda.estat", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
+    estat = serializers.SerializerMethodField()
     # Estat propi de la parada (US13-T5): el frontend amaga els botons de les
     # parades que ja s'han completat o han fallat.
     estat_parada = serializers.CharField(source="estat", read_only=True)
@@ -192,12 +313,22 @@ class ParadaRutaSerializer(serializers.Serializer):
     llibres = serializers.SerializerMethodField()
     adreca = serializers.SerializerMethodField()
 
+    def get_estat(self, parada):
+        if parada.es_devolucio:
+            return parada.devolucio.estat
+        return parada.comanda.estat
+
     def get_llibres(self, parada):
-        linies = parada.comanda.linies.all()
-        llibres = [linia.llibre for linia in linies]
+        if parada.es_devolucio:
+            prestecs = sorted(parada.devolucio.prestecs.all(), key=lambda prestec: prestec.pk)
+            llibres = [prestec.llibre for prestec in prestecs]
+        else:
+            llibres = [linia.llibre for linia in parada.comanda.linies.all()]
         return LlibreParadaSerializer(llibres, many=True).data
 
     def get_adreca(self, parada):
+        if parada.es_devolucio:
+            return self.adreca_devolucio(parada)
         comanda = parada.comanda
 
         # Les coordenades són per al mapa de la ruta (US12-T13); valen `null` si no
@@ -222,6 +353,25 @@ class ParadaRutaSerializer(serializers.Serializer):
             "longitud": coordenada(comanda.longitud_lliurament),
         }
 
+    def adreca_devolucio(self, parada):
+        """En una devolució, es recull a casa de l'usuari i es porta a la biblioteca."""
+        devolucio = parada.devolucio
+        if parada.tipus == "recollida":
+            return {
+                "biblioteca": None,
+                "text": devolucio.adreca_recollida,
+                "latitud": coordenada(devolucio.latitud_recollida),
+                "longitud": coordenada(devolucio.longitud_recollida),
+            }
+
+        biblioteca = devolucio.biblioteca.biblioteca
+        return {
+            "biblioteca": {"id": devolucio.biblioteca_id, "nom": biblioteca.nom},
+            "text": None,
+            "latitud": coordenada(biblioteca.latitud),
+            "longitud": coordenada(biblioteca.longitud),
+        }
+
 
 class ParadaCompletadaSerializer(serializers.Serializer):
     id = serializers.IntegerField(read_only=True)
@@ -230,6 +380,7 @@ class ParadaCompletadaSerializer(serializers.Serializer):
     estat = serializers.CharField(read_only=True)
     completada_el = serializers.DateTimeField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
 
 class FallarParadaSerializer(serializers.Serializer):
     motiu = serializers.CharField(
@@ -252,3 +403,25 @@ class ParadaFallidaSerializer(serializers.Serializer):
     motiu = serializers.CharField(read_only=True)
     completada_el = serializers.DateTimeField(read_only=True)
     comanda = serializers.IntegerField(source="comanda_id", read_only=True)
+    devolucio = serializers.IntegerField(source="devolucio_id", read_only=True)
+
+
+class DevolucioBibliotecaSerializer(DevolucioSerializer):
+    """Devolució tal com la veu la biblioteca: també diu de quin usuari és (US9-T2)."""
+
+    usuari = serializers.SerializerMethodField()
+
+    class Meta(DevolucioSerializer.Meta):
+        fields = (
+            "id",
+            "estat",
+            "tipus",
+            "usuari",
+            "biblioteca",
+            "prestecs",
+            "adreca_recollida",
+            "creada",
+        )
+
+    def get_usuari(self, devolucio):
+        return {"id": devolucio.usuari_id, "nom": devolucio.usuari.name}
