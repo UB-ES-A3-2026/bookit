@@ -223,6 +223,8 @@ const router = createRouter({
       component: PerfilView,
       meta: { titol: "El meu perfil" },
       beforeEnter: requereixSessio,
+    },
+    {
       path: "/llista-espera",
       name: "llista-espera",
       component: LlistaEsperaView,
