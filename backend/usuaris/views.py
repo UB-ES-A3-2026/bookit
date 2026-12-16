@@ -26,6 +26,7 @@ from usuaris.serializers import (
     AdrecaSerializer,
     CAMP_OBLIGATORI,
     BibliotecaRegistreSerializer,
+    CanviContrasenyaSerializer,
     FranjaSerializer,
     FrangesSerializer,
     RepartidorRegistreSerializer,
@@ -288,3 +289,25 @@ class AdrecaPredeterminadaView(generics.GenericAPIView):
             AdrecaSerializer(adreca).data,
             status=HTTP_200_OK,
         )
+
+
+CONTRASENYA_CANVIADA = "Has canviat la contrasenya."
+
+
+class CanviContrasenyaView(generics.GenericAPIView):
+    """Canvia la contrasenya de l'usuari del token (US31-T2). Contracte a `docs/api-auth.md`.
+
+    Serveix per als tres rols. Retorna 200 si la contrasenya actual és correcta i
+    la nova compleix les regles del registre, 400 amb l'error al camp si no, i 401
+    sense un token vàlid. Els tokens que ja s'havien emès continuen valent fins que
+    caduquen: no hi ha llista negra de tokens.
+    """
+
+    serializer_class = CanviContrasenyaSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"detail": CONTRASENYA_CANVIADA}, status=HTTP_200_OK)

@@ -755,3 +755,46 @@ class AdrecaSerializer(serializers.ModelSerializer):
             instance.save(update_fields=["latitud", "longitud"])
 
         return instance
+
+
+CONTRASENYA_ACTUAL_INCORRECTA = "La contrasenya actual no és correcta."
+
+
+class CanviContrasenyaSerializer(serializers.Serializer):
+    """Canvi de contrasenya amb la sessió iniciada (US31-T2). Contracte a `docs/api-auth.md`.
+
+    Serveix per als tres rols. Cal la contrasenya actual, i la nova ha de passar els
+    mateixos validadors que al registre, amb els mateixos missatges en català.
+    Cap de les dues no es retorna mai.
+    """
+
+    contrasenya_actual = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    contrasenya_nova = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    def validate_contrasenya_actual(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError(CONTRASENYA_ACTUAL_INCORRECTA)
+        return value
+
+    def validate(self, attrs):
+        try:
+            validate_password(attrs["contrasenya_nova"], user=self.context["request"].user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                {"contrasenya_nova": missatges_contrasenya(error)}
+            ) from error
+        return attrs
+
+    def save(self):
+        usuari = self.context["request"].user
+        usuari.set_password(self.validated_data["contrasenya_nova"])
+        usuari.save(update_fields=["password"])
+        return usuari
