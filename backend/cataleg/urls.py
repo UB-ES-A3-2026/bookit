@@ -13,6 +13,7 @@ from cataleg.views import (
     BibliotequesAmbEstocLlibreView,
     LlibreDetallView,
     LlistaEsperaLlibreView,
+    ValoracioLlibreView,
 )
 
 app_name = "cataleg"
@@ -45,5 +46,10 @@ urlpatterns = [
         "llibres/<int:id>/llista-espera/",
         LlistaEsperaLlibreView.as_view(),
         name="llista-espera-llibre",
+    ),
+    path(
+        "llibres/<int:id>/valoracio/",
+        ValoracioLlibreView.as_view(),
+        name="valoracio-llibre",
     ),
 ]

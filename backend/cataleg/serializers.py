@@ -213,3 +213,27 @@ class BibliotecaAmbEstocSerializer(serializers.Serializer):
 class EntradaLlistaEsperaSerializer(serializers.Serializer):
     llibre = serializers.IntegerField(source="llibre_id", read_only=True)
     data_alta = serializers.DateTimeField(read_only=True)
+
+
+PUNTUACIO_INVALIDA = "La puntuació ha de ser un nombre enter de l'1 al 5."
+
+
+class ValoracioSerializer(serializers.Serializer):
+    """Valoració d'un llibre per part de l'usuari (US32-T1).
+
+    Només porta la puntuació: el llibre surt de la ruta i l'usuari, del token.
+    """
+
+    llibre = serializers.IntegerField(source="llibre_id", read_only=True)
+    puntuacio = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        error_messages={
+            "required": PUNTUACIO_INVALIDA,
+            "null": PUNTUACIO_INVALIDA,
+            "invalid": PUNTUACIO_INVALIDA,
+            "min_value": PUNTUACIO_INVALIDA,
+            "max_value": PUNTUACIO_INVALIDA,
+            "max_string_length": PUNTUACIO_INVALIDA,
+        },
+    )
