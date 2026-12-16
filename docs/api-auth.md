@@ -184,6 +184,82 @@ s'inclou mai.
 Tampoc aquests textos es mostren a l'usuari. Davant d'un 401, el client HTTP intenta renovar el token i, si no pot,
 tanca la sessió (US2-T10).
 
+## Recuperació de la contrasenya
+
+### Demanar el canvi de contrasenya
+
+`POST /api/auth/contrasenya/oblidada/`
+
+Endpoint públic (`AllowAny`); no requereix autenticació.
+
+#### Petició
+
+| Camp | Tipus | Obligatori | Validació |
+|---|---|---|---|
+| `correu` | text | Sí | Ha de tenir un format de correu vàlid. S'eliminen els espais del voltant i es converteix a minúscules. |
+
+```json
+{
+  "correu": "anna@example.com"
+}
+
+Resposta correcta
+200 OK. Es retorna el mateix codi i missatge si el compte existeix, no existeix o està inactiu. Només s'envia el correu si es troba un compte actiu.
+
+{
+  "detail": "Si el compte existeix i està actiu, rebràs un correu amb les instruccions per canviar la contrasenya."
+}
+
+Aquest comportament evita revelar si un correu està associat a un compte.
+
+Errors
+400 Bad Request. Si falta correu, és buit o no té un format vàlid. Per a un format invàlid:
+
+{
+  "correu": [
+    "Introduïu una adreça de correu electrònic vàlida."
+  ]
+}
+
+Desar la contrasenya nova
+POST /api/auth/contrasenya/restablir/<uidb64>/<token>/
+
+Endpoint públic (AllowAny); no requereix autenticació. uidb64 i token són paràmetres de la ruta inclosos a l'enllaç del correu, no camps del cos de la petició.
+
+Petició
+El cos només accepta contrasenya; no hi ha camp de confirmació.
+
+{
+  "contrasenya": "Nova-contrasenya-segura-82!"
+}
+
+La contrasenya ha de tenir com a mínim 8 caràcters, no ser massa similar a les dades de l'usuari, no ser una contrasenya comuna i no estar formada només per números.
+
+Resposta correcta
+200 OK.
+
+{
+  "detail": "La contrasenya s'ha canviat correctament."
+}
+
+Errors
+400 Bad Request si el uidb64 o el token són invàlids, el token ha caducat o ja s'ha utilitzat:
+
+{
+  "detail": "L'enllaç per canviar la contrasenya no és vàlid o ha caducat."
+}
+
+400 Bad Request si falta la contrasenya o no supera les validacions. Els errors de validació s'agrupen al camp contrasenya. Per exemple:
+
+{
+  "contrasenya": [
+    "Aquesta contrasenya és massa curta. Ha de tenir com a mínim 8 caràcters."
+  ]
+}
+
+Seguretat i cicle de vida del token
+La validesa del token es controla amb PASSWORD_RESET_TIMEOUT, configurat per defecte a 86.400 segons (24 hores) i modificable mitjançant la configuració de l'entorn. El token es valida contra el compte actiu identificat per uidb64. En desar la contrasenya nova, el token queda invalidat automàticament i només es pot utilitzar una vegada.
+
 ## Flux del frontend
 
 1. `POST /api/auth/login/`. Si falla, es mostra `detail` (401 i 403) o el missatge de cada camp (400).
