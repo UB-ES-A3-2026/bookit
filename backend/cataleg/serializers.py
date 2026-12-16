@@ -37,6 +37,20 @@ class LlibreCercaSerializer(serializers.ModelSerializer):
         ]
 
 
+class LlibreDetallSerializer(LlibreCercaSerializer):
+    """Fitxa d'un llibre (US32-T2): les dades de la cerca i la valoració de qui la mira.
+
+    `la_meva_valoracio` és la puntuació de l'usuari autenticat o `null`, i
+    `pot_valorar` diu si és un lector que ha tornat el llibre.
+    """
+
+    la_meva_valoracio = serializers.IntegerField(read_only=True, allow_null=True)
+    pot_valorar = serializers.BooleanField(read_only=True)
+
+    class Meta(LlibreCercaSerializer.Meta):
+        fields = [*LlibreCercaSerializer.Meta.fields, "la_meva_valoracio", "pot_valorar"]
+
+
 CAMPS_OBLIGATORIS = "Omple tots els camps obligatoris per continuar"
 LLIBRE_JA_AL_CATALEG = "Aquest llibre ja és al teu catàleg, actualitza'n els exemplars"
 ERRORS_OBLIGATORI = {
@@ -199,3 +213,27 @@ class BibliotecaAmbEstocSerializer(serializers.Serializer):
 class EntradaLlistaEsperaSerializer(serializers.Serializer):
     llibre = serializers.IntegerField(source="llibre_id", read_only=True)
     data_alta = serializers.DateTimeField(read_only=True)
+
+
+PUNTUACIO_INVALIDA = "La puntuació ha de ser un nombre enter de l'1 al 5."
+
+
+class ValoracioSerializer(serializers.Serializer):
+    """Valoració d'un llibre per part de l'usuari (US32-T1).
+
+    Només porta la puntuació: el llibre surt de la ruta i l'usuari, del token.
+    """
+
+    llibre = serializers.IntegerField(source="llibre_id", read_only=True)
+    puntuacio = serializers.IntegerField(
+        min_value=1,
+        max_value=5,
+        error_messages={
+            "required": PUNTUACIO_INVALIDA,
+            "null": PUNTUACIO_INVALIDA,
+            "invalid": PUNTUACIO_INVALIDA,
+            "min_value": PUNTUACIO_INVALIDA,
+            "max_value": PUNTUACIO_INVALIDA,
+            "max_string_length": PUNTUACIO_INVALIDA,
+        },
+    )
