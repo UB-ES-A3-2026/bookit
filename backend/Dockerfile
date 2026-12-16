@@ -14,6 +14,13 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 
 COPY . .
 
+# Recull els fitxers estàtics a la imatge (staticfiles/, amb el manifest de WhiteNoise).
+# Sense el manifest, l'admin de Django respon 500 quan s'executa sense DEBUG.
+# collectstatic no es connecta a la base de dades: els valors d'aquí només serveixen
+# perquè els settings carreguin, i no queden a la imatge final com a variables.
+RUN DJANGO_DEBUG=True POSTGRES_PASSWORD=nomes-per-collectstatic \
+    python manage.py collectstatic --noinput
+
 EXPOSE 8000
 
 # En arrencar, aplica les migracions pendents i aixeca el servidor de desenvolupament,
