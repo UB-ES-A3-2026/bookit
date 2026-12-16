@@ -18,6 +18,7 @@ from usuaris.views import (
     VerificacioBibliotecaView,
     ContrasenyaOblidadaView,
     RestablirContrasenyaView,
+    UbicacioBibliotecaView,
 )
 
 app_name = "auth"
@@ -54,6 +55,7 @@ urlpatterns = [
     path("login/", TokenObtainPairView.as_view(), name="login"),
     path("refresh/", TokenRefreshView.as_view(), name="refresh"),
     path("me/", UsuariActualView.as_view(), name="me"),
+    path("me/biblioteca/", UbicacioBibliotecaView.as_view(), name="ubicacio-biblioteca"),
     path("me/esborrar/", EsborrarCompteView.as_view(), name="esborrar-compte"),
     path("contrasenya/", CanviContrasenyaView.as_view(), name="canvi-contrasenya"),
 ]

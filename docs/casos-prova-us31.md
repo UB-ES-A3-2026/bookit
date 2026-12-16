@@ -277,7 +277,8 @@ Qualsevol canvi d'aquest document passa per pull request.
   3. Canviar la contrasenya.
 - **Resultat esperat**:
   - Només poden canviar la contrasenya: la pàgina no ofereix editar les dades ni
-    esborrar el compte.
+    esborrar el compte. L'única excepció és la biblioteca, que també hi pot canviar la
+    ubicació (`/api/auth/me/biblioteca/`, a `docs/api-compte.md`).
   - L'edició i l'esborrat retornen `403 Forbidden` amb
     `{"detail": "No té permisos per realitzar aquesta acció."}` i no canvien res.
   - El canvi de contrasenya funciona (CP-US31-06).

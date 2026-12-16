@@ -3,8 +3,10 @@ import api from "../services/api.js";
 import {
   canviaContrasenya,
   editaPerfil,
+  editaUbicacioBiblioteca,
   esborraCompte,
   obtePerfil,
+  obteUbicacioBiblioteca,
 } from "../services/compte.js";
 
 vi.mock("../services/api.js", () => ({
@@ -66,5 +68,28 @@ describe("servei del compte", () => {
     api.post.mockRejectedValue(error);
 
     await expect(esborraCompte("La.Meva.2026")).rejects.toBe(error);
+  });
+
+  it("consulta la ubicació de la biblioteca", async () => {
+    const ubicacio = { nom: "Biblioteca Central", carrer: "Plaça de Catalunya" };
+    api.get.mockResolvedValue({ data: ubicacio });
+
+    await expect(obteUbicacioBiblioteca()).resolves.toEqual(ubicacio);
+    expect(api.get).toHaveBeenCalledExactlyOnceWith("/auth/me/biblioteca/");
+  });
+
+  it("actualitza la ubicació de la biblioteca amb els canvis indicats", async () => {
+    const canvis = { carrer: "Carrer de Sants", numero_porta: "79" };
+    api.patch.mockResolvedValue({ data: { nom: "Biblioteca Central", ...canvis } });
+
+    await expect(editaUbicacioBiblioteca(canvis)).resolves.toMatchObject(canvis);
+    expect(api.patch).toHaveBeenCalledExactlyOnceWith("/auth/me/biblioteca/", canvis);
+  });
+
+  it("propaga l'error si no es pot desar la ubicació", async () => {
+    const error = new Error("Error de l'API");
+    api.patch.mockRejectedValue(error);
+
+    await expect(editaUbicacioBiblioteca({ carrer: "" })).rejects.toBe(error);
   });
 });
