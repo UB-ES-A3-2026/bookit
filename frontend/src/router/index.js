@@ -3,6 +3,7 @@ import { useSessioStore } from "../stores/sessio.js";
 import AdrecesView from "../views/AdrecesView.vue";
 import AfegirLlibreView from "../views/AfegirLlibreView.vue";
 import ComandesBibliotecaView from "../views/ComandesBibliotecaView.vue";
+import DevolucionsBibliotecaView from "../views/DevolucionsBibliotecaView.vue";
 import CatalegView from "../views/CatalegView.vue";
 import ComandaView from "../views/ComandaView.vue";
 import HomeView from "../views/HomeView.vue";
@@ -18,6 +19,7 @@ import RutaView from "../views/RutaView.vue";
 import SearchView from "../views/SearchView.vue";
 import VerifyLibraryView from "../views/VerifyLibraryView.vue";
 import PaymentResultView from "../views/PaymentResultView.vue";
+import ResetPasswordView from "../views/ResetPasswordView.vue";
 
 // Les franges i la ruta només són per als repartidors.
 export function nomesRepartidors() {
@@ -148,6 +150,13 @@ const router = createRouter({
       beforeEnter: nomesBiblioteques,
     },
     {
+      path: "/biblioteca/devolucions",
+      name: "devolucions-biblioteca",
+      component: DevolucionsBibliotecaView,
+      meta: { titol: "Devolucions pendents" },
+      beforeEnter: nomesBiblioteques,
+    },
+    {
       path: "/cataleg/afegir",
       name: "cataleg-afegir",
       component: AfegirLlibreView,
@@ -180,6 +189,12 @@ const router = createRouter({
       component: PaymentResultView,
       meta: { titol: "Pagament cancel·lat" },
       beforeEnter: requereixSessio,
+    },
+    {
+      path: "/canviar-contrasenya/:uidb64/:token",
+      name: "restablir-contrasenya",
+      component: ResetPasswordView,
+      meta: { titol: "Crear una contrasenya nova" },
     },
     {
       path: "/cerca",

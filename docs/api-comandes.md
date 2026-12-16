@@ -70,22 +70,24 @@ comanda amb el moment en què es fa, començant per `rebuda` en confirmar-la.
 
 ### Notificacions
 
-Cada canvi d'estat, inclosa la confirmació de la comanda, crea una notificació per a l'usuari de la comanda dins de
-l'aplicació. La notificació depèn de l'estat al qual passa la comanda:
+Cada canvi d'estat, inclosa la confirmació de la comanda, crea una notificació per a l'usuari dins de l'aplicació. Els textos varien segons l'estat i, en alguns casos, el tipus de lliurament:
 
-| Estat nou | Text de la notificació |
-|---|---|
-| `rebuda` | `La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant` |
-| `preparada` | `La teva comanda ja està preparada i aviat sortirà cap a casa teva` |
-| `en_cami` | `En/Na {nom del repartidor} ja porta la teva comanda. Està en camí!` |
-| `lliurada` | `La teva comanda s'ha lliurat correctament. Gaudeix del teu llibre!` |
-| `cancellada` | `La teva comanda s'ha cancel·lat.` |
+| Estat nou | Tipus de comanda | Text de la notificació |
+|---|---|---|
+| `rebuda` | Tots | `La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant` |
+| `preparada` | A domicili | `La teva comanda ja està preparada i aviat sortirà cap a casa teva` |
+| `preparada` | Recollida a la biblioteca | `La teva comanda ja està llesta per recollir a {biblioteca}.` |
+| `en_cami` | — | `En/Na {nom del repartidor} ja porta la teva comanda. Està en camí!` |
+| `lliurada` | A domicili | `La teva comanda s'ha lliurat correctament. Gaudeix del teu llibre!` |
+| `lliurada` | Recollida a la biblioteca | `Has recollit la teva comanda a {biblioteca}. Gaudeix del teu llibre!` |
+| `cancellada` | Tots | `La teva comanda s'ha cancel·lat.` |
 
-Els textos de `rebuda`, `preparada`, `en_cami` i `lliurada` són literals dels criteris de la US8. Mentre la comanda
-no tingui repartidor assignat (US12), el text de `en_cami` és `El repartidor ja porta la teva comanda. Està en camí!`.
-Si una parada falla i la comanda torna a `preparada` (P6), l'usuari rep un altre cop el text de `preparada`.
+A `{biblioteca}` s'hi posa el nom del perfil de la biblioteca; si no està disponible,
+s'utilitza el nom del compte i, si tampoc no n'hi ha, `la biblioteca`.
 
-Per llistar-les i marcar-les com a llegides, vegeu [Notificacions de l'usuari](#notificacions-de-lusuari).
+Els textos de les comandes a domicili es mantenen sense canvis. Si una parada falla i la comanda torna a `preparada` (P6), s'envia el text corresponent a la comanda. Mentre no hi hagi repartidor assignat (US12), el text d'`en_cami` és `El repartidor ja porta la teva comanda. Està en camí!`.
+
+Per llistar les notificacions i marcar-les com a llegides, vegeu [Notificacions de l'usuari](#notificacions-de-lusuari).
 
 ## Comanda
 
@@ -384,7 +386,8 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
 | Camp | Tipus | Descripció |
 |---|---|---|
 | `id` | enter | Identificador de la notificació. |
-| `comanda` | enter | `id` de la comanda a la qual fa referència. |
+| `comanda` | enter o `null` | `id` de la comanda a la qual fa referència. `null` si és d'una devolució. |
+| `devolucio` | enter o `null` | `id` de la devolució a la qual fa referència (US9, vegeu `docs/api-prestecs.md`). `null` si és d'una comanda. |
 | `text` | text | El text de la notificació (vegeu [Notificacions](#notificacions)). |
 | `llegida` | booleà | Si l'usuari ja l'ha llegida. |
 | `creada` | text | Data i hora en què es va crear (ISO 8601). |
@@ -394,6 +397,7 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
   {
     "id": 31,
     "comanda": 12,
+    "devolucio": null,
     "text": "La teva comanda ja està preparada i aviat sortirà cap a casa teva",
     "llegida": false,
     "creada": "2026-11-17T09:05:00Z"
@@ -401,9 +405,24 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
   {
     "id": 30,
     "comanda": 12,
+    "devolucio": null,
     "text": "La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant",
     "llegida": true,
     "creada": "2026-11-16T16:20:00Z"
+  },
+  {
+    "id": 29,
+    "comanda": 11,
+    "text": "Has recollit la teva comanda a Biblioteca Central. Gaudeix del teu llibre!",
+    "llegida": false,
+    "creada": "2026-11-16T10:00:00Z"
+  },
+  {
+    "id": 28,
+    "comanda": 11,
+    "text": "La teva comanda ja està llesta per recollir a Biblioteca Central.",
+    "llegida": true,
+    "creada": "2026-11-16T09:05:00Z"
   }
 ]
 ```
@@ -613,9 +632,7 @@ s'actualitzen aquí i al model abans d'implementar la resta d'endpoints.
 - **P8. Cost d'enviament.** Mentre el Product Owner no ho decideixi, l'enviament a domicili costa 2,50 € per comanda,
   sigui quina sigui la distància o el nombre de llibres, configurable amb la variable d'entorn
   `COST_ENVIAMENT_DOMICILI`. La recollida és gratuïta i es fa a la biblioteca de la comanda.
-- **P9. Notificacions.** De moment les notificacions només es veuen dins de l'aplicació, no s'envien per correu. El
-  text de la cancel·lació i el de les comandes que es recullen a la biblioteca (US7) els ha de confirmar el Product
-  Owner; ara la recollida rep els mateixos textos que el lliurament a domicili.
+- **P9. Notificacions (resolta a US27).** Les notificacions es mostren dins de l'aplicació i no s'envien per correu. Es mantenen els textos implementats per a les comandes a domicili i el text de cancel·lació `La teva comanda s'ha cancel·lat.`. Per a les comandes de recollida a la biblioteca, en passar a `preparada` s'utilitza `La teva comanda ja està llesta per recollir a {biblioteca}.` i en passar a `lliurada`, `Has recollit la teva comanda a {biblioteca}. Gaudeix del teu llibre!`.
 - **P10. Assignació de comandes.** Mentre el Product Owner no digui qui assigna les comandes i quan, ho fa el
   sistema sol en marcar-les com a llestes, amb l'ordre `assigna_comandes` per a les que es queden sense repartidor.
   Cada lliurament ocupa 30 minuts i es busca a partir de l'endemà. En assignar-la, la comanda entra a la ruta del dia

@@ -1,6 +1,8 @@
 """Vistes de l'API del mòdul prestecs."""
 
-from django.db.models import F
+from datetime import timedelta
+
+from django.db.models import F, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -10,10 +12,10 @@ from rest_framework.views import APIView
 
 from cataleg.permisos import EsBibliotecaActiva
 from prestecs.assignacio import assigna_comanda
-from prestecs.models import Comanda, Pagament, Parada, Prestec, Ruta
+from prestecs.models import Comanda, Devolucio, Pagament, Parada, Prestec, Ruta
 from prestecs.pagaments import AvisNoValid, PagamentNoDisponible, verifica_avis
 from prestecs.permisos import EsUsuariActiu
-from prestecs.rutes import DadesRutaInconsistents, calcula_i_desaa_ordre_ruta
+from prestecs.rutes import DadesRutaInconsistents, ErrorServeiRecorregut, calcula_i_desaa_ordre_ruta, calcula_recorregut
 from prestecs.serializers import (
     SENSE_ESTOC,
     ComandaBibliotecaSerializer,
@@ -32,6 +34,7 @@ from prestecs.serializers import (
 from prestecs.serveis import (
     LlibresSenseEstoc,
     ParadaAmbComandaInvalida,
+    ParadaDUnDiaFutur,
     ParadaEnEstatTerminal,
     ParadaFallarJaFallida,
     ParadaJaCompletada,
@@ -364,14 +367,19 @@ def missatge_no_llesta(estat_actual):
     return f"Aquesta comanda no es pot marcar com a llesta perquè està {estat}."
 
 class RutaAvuiView(APIView):
+    """Parades de la ruta d'avui del repartidor, en l'ordre en què les ha de fer."""
+
     permission_classes = [EsRepartidorValidat]
+
+    def data_ruta(self):
+        return timezone.localdate()
 
     def get(self, request):
         ruta = (
             Ruta.objects
             .filter(
                 repartidor=request.user,
-                data=timezone.localdate(),
+                data=self.data_ruta(),
             )
             .first()
         )
@@ -391,6 +399,17 @@ class RutaAvuiView(APIView):
         return Response(dades, status=status.HTTP_200_OK)
 
 
+class RutaDemaView(RutaAvuiView):
+    """Parades de la ruta de demà del repartidor, amb el mateix format que la d'avui (US25).
+
+    Només és de consulta: les parades de demà no es poden completar ni marcar com a
+    fallides fins al dia de la ruta.
+    """
+
+    def data_ruta(self):
+        return timezone.localdate() + timedelta(days=1)
+
+
 class PrestecsView(generics.ListAPIView):
     """Llibres que l'usuari autenticat té en préstec (US19-T2).
 
@@ -406,6 +425,14 @@ class PrestecsView(generics.ListAPIView):
         return (
             Prestec.objects.filter(usuari=self.request.user, data_devolucio__isnull=True)
             .select_related("llibre", "biblioteca__biblioteca")
+            .prefetch_related(
+                # La devolució en curs de cada préstec (US9), sense una consulta per préstec.
+                Prefetch(
+                    "devolucions",
+                    queryset=Devolucio.objects.filter(estat__in=Devolucio.ESTATS_ACTIUS),
+                    to_attr="devolucions_actives",
+                )
+            )
             .order_by("data_limit", "id")
         )
 
@@ -427,7 +454,7 @@ class CompletarParadaView(APIView):
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
             )
-        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida) as error:
+        except (ParadaEnEstatTerminal, ParadaAmbComandaInvalida, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
@@ -460,7 +487,7 @@ class FallarParadaView(APIView):
                     {"detail": "La parada ja està fallida amb un motiu diferent."},
                     status=status.HTTP_409_CONFLICT,
                 )
-        except ParadaNoEsPotFallar as error:
+        except (ParadaNoEsPotFallar, ParadaDUnDiaFutur) as error:
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_409_CONFLICT,
@@ -470,3 +497,49 @@ class FallarParadaView(APIView):
             ParadaFallidaSerializer(parada).data,
             status=status.HTTP_200_OK,
         )
+
+class RecorregutRutaAvuiView(APIView):
+    permission_classes = [EsRepartidorValidat]
+
+    def get(self, request):
+        resposta_buida = {
+            "geometria": None,
+            "distancia_m": None,
+            "durada_s": None,
+        }
+        ruta = Ruta.objects.filter(
+            repartidor=request.user,
+            data=timezone.localdate(),
+        ).first()
+
+        if ruta is None:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        try:
+            parades = calcula_i_desaa_ordre_ruta(ruta)
+        except DadesRutaInconsistents:
+            return Response(
+                {"detail": "La ruta conté dades inconsistents."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        parades_serialitzades = ParadaRutaSerializer(parades, many=True).data
+        coordenades = [
+            [parada["adreca"]["longitud"], parada["adreca"]["latitud"]]
+            for parada in parades_serialitzades
+            if parada["adreca"]["longitud"] is not None
+            and parada["adreca"]["latitud"] is not None
+        ]
+
+        if len(coordenades) < 2:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        try:
+            dades_recorregut = calcula_recorregut(
+                coordenades,
+                request.user.perfil_repartidor.vehicle,
+            )
+        except ErrorServeiRecorregut:
+            return Response(resposta_buida, status=status.HTTP_200_OK)
+
+        return Response(dades_recorregut, status=status.HTTP_200_OK)

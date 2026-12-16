@@ -1,5 +1,12 @@
 import api from "./api.js";
 
+// Una pàgina del catàleg públic, en ordre alfabètic, per a la pantalla d'inici (US22).
+// Sense text de cerca, GET /api/cataleg/llibres/ retorna tots els llibres paginats.
+export async function llistaLlibresInici(pagina = 1) {
+  const resposta = await api.get("/cataleg/llibres/", { params: { page: pagina } });
+  return resposta.data;
+}
+
 // Afegeix un llibre al catàleg de la biblioteca i en retorna les dades desades.
 export async function afegeixLlibre(dades) {
   const resposta = await api.post("/cataleg/biblioteca/llibres/", dades);

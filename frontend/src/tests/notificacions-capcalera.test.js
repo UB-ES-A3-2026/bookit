@@ -201,4 +201,24 @@ describe("notificacions de la capçalera", () => {
     await flushPromises();
     expect(wrapper.findAll(".notificacio")).toHaveLength(0);
   });
+
+  it("una notificació de devolució no parla de cap comanda", async () => {
+    servei.llistaNotificacions.mockImplementation(async () => [
+      {
+        id: 40,
+        comanda: null,
+        devolucio: 4,
+        text: "Has cancel·lat la devolució.",
+        llegida: false,
+        creada: "2026-11-17T09:05:00Z",
+      },
+    ]);
+    await renderitza();
+
+    await clica(".notificacions-boto");
+
+    const detall = wrapper.get(".notificacio .detall").text();
+    expect(detall).toContain("Devolució 4");
+    expect(detall).not.toContain("Comanda");
+  });
 });
