@@ -392,3 +392,24 @@ describe("avís del recorregut", () => {
     expect(linies()).toHaveLength(1);
   });
 });
+describe("nom de les parades al mapa", () => {
+  it("fa servir el nom que li passa la ruta quan n'hi ha", async () => {
+    wrapper = mount(MapaParades, {
+      props: {
+        parades: [parada(30, 1, "recollida", 41.4, 2.17)],
+        llocDe: () => "C/ de la Muntanya 12",
+        tipus: TIPUS,
+        nomDe: () => "Recollida a casa",
+      },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    marcadors()[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flushPromises();
+
+    const finestra = document.querySelector(".leaflet-popup-content");
+    expect(finestra.textContent).toContain("1. Recollida a casa");
+    expect(finestra.textContent).toContain("C/ de la Muntanya 12");
+  });
+});

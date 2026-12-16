@@ -22,6 +22,9 @@ const props = defineProps({
   // Recorregut pels carrers (US23): `{ geometria, distancia_m, durada_s }`.
   // `undefined` mentre es carrega i `null` si no se n'ha pogut obtenir cap.
   recorregut: { type: Object, default: undefined },
+  // Opcional: nom de cada parada quan no n'hi ha prou amb el tipus (p. ex. les
+  // devolucions de la US9, "Recollida a casa").
+  nomDe: { type: Function, default: null },
 });
 
 const contenidor = ref(null);
@@ -126,6 +129,9 @@ const avis = computed(() => {
 });
 
 function nomTipus(parada) {
+  if (props.nomDe) {
+    return props.nomDe(parada);
+  }
   return props.tipus[parada.tipus] ?? parada.tipus;
 }
 

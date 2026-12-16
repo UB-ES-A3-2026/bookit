@@ -1,13 +1,16 @@
-# Contracte de l'API del repartidor (US12, US13 i US14)
+# Contracte de l'API del repartidor (US12, US13, US14 i US9)
 
 Acord entre backend i frontend sobre la ruta del dia, les parades i les
-franges horàries del repartidor.
+franges horàries del repartidor. Des de la US9, la ruta també té les parades de
+les devolucions amb recollida a casa (vegeu [Parades de
+devolucions](#parades-de-devolucions-us9)).
 
 **Estat**:
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
 - `[implementat]` la consulta del recorregut pels carrers (US23-T2);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
+- `[implementat]` les parades de les devolucions amb recollida a casa (US9-T3);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
 - `[pendent]` la confirmació de les accions i els estats definitius de les parades.
 
@@ -121,123 +124,32 @@ part del contracte i no permeten seleccionar un altre repartidor.
 
 ### Resposta correcta
 
-**200 OK**.
-
-Retorna una llista plana sense paginació. Les parades estan ordenades pel camp
-`ordre` calculat per US12-T2 i desat a la base de dades.
-
-Les parades d'una comanda que l'usuari ha cancel·lat (US20) no hi surten. En
-consultar la ruta, les que encara estaven pendents es marquen com a
-`cancellada` (US13-T11). Si es prova de completar-ne una, es retorna el 409 de
-parada en estat final.
-
-Si no existeix una ruta creada per al repartidor i la data local actual, retorna
-una llista buida:
+**200 OK** quan el servei calcula el recorregut:
 
 ```json
-[]
+{
+  "geometria": [
+    [2.173404, 41.385064],
+    [2.174355, 41.403629]
+  ],
+  "distancia_m": 1250.5,
+  "durada_s": 420
+}
 ```
 
-Exemple amb dues parades d'una mateixa comanda:
+### Sense recorregut
+
+Si no hi ha ruta per avui, queden menys de dues parades amb coordenades vàlides
+o el servei de routing no es pot utilitzar o retorna una resposta invàlida,
+l'endpoint retorna **200 OK** amb:
 
 ```json
-[
-  {
-    "id": 18,
-    "ordre": 1,
-    "tipus": "recollida",
-    "comanda": 12,
-    "estat": "preparada",
-    "estat_parada": "pendent",
-    "motiu": "",
-    "llibres": [
-      {
-        "id": 7,
-        "titol": "La plaça del Diamant",
-        "autor": "Mercè Rodoreda",
-        "portada": ""
-      }
-    ],
-    "adreca": {
-      "biblioteca": {
-        "id": 3,
-        "nom": "Biblioteca Central"
-      },
-      "text": null,
-      "latitud": 41.385064,
-      "longitud": 2.173404
-    }
-  },
-  {
-    "id": 19,
-    "ordre": 2,
-    "tipus": "lliurament",
-    "comanda": 12,
-    "estat": "preparada",
-    "estat_parada": "pendent",
-    "motiu": "",
-    "llibres": [
-      {
-        "id": 7,
-        "titol": "La plaça del Diamant",
-        "autor": "Mercè Rodoreda",
-        "portada": ""
-      }
-    ],
-    "adreca": {
-      "biblioteca": null,
-      "text": "C/ Major 1",
-      "latitud": 41.403629,
-      "longitud": 2.174355
-    }
-  }
-]
+{
+  "geometria": null,
+  "distancia_m": null,
+  "durada_s": null
+}
 ```
-
-### Camps d'una parada
-
-| Camp | Tipus | Nul | Només lectura | Descripció |
-|---|---|---|---|---|
-| `id` | enter | No | Sí | Identificador de la parada. |
-| `ordre` | enter | No | Sí | Posició calculada dins de la ruta, començant per `1`. |
-| `tipus` | text | No | Sí | `recollida` o `lliurament`. |
-| `comanda` | enter | No | Sí | Identificador de la comanda associada. |
-| `estat` | text | No | Sí | Estat actual de la comanda. |
-| `estat_parada` | text | No | Sí | Estat de la parada: `pendent`, `completada`, `fallida` o `cancellada`. |
-| `motiu` | text | No | Sí | Motiu d'una parada fallida; text buit en els altres casos. |
-| `llibres` | llista | No | Sí | Llibres de la comanda: `id`, `titol`, `autor` i `portada`. |
-| `adreca` | objecte | No | Sí | Ubicació de la parada i dades de biblioteca quan correspon. |
-
-### Camps de `adreca`
-
-| Camp | Tipus | Nul | Només lectura | Descripció |
-|---|---|---|---|---|
-| `biblioteca` | objecte o `null` | Sí | Sí | Identificador i nom de la biblioteca en una recollida. |
-| `text` | text o `null` | Sí | Sí | Adreça textual del lliurament: `Comanda.adreca_lliurament` o, si és buida (comandes antigues), `Usuari.address`. |
-| `latitud` | número o `null` | Sí | Sí | Latitud de la parada en graus decimals. Recollida: `Biblioteca.latitud`. Lliurament: `Comanda.latitud_lliurament`. `null` si no se sap (US12-T13). |
-| `longitud` | número o `null` | Sí | Sí | Longitud de la parada, amb el mateix origen que `latitud`. |
-
-La separació entre recollida i lliurament és explícita:
-
-- una recollida porta `biblioteca` i `text = null`;
-- un lliurament porta `biblioteca = null` i `text` amb la direcció de l'usuari.
-
-En una recollida no s'exposen camps personals de la biblioteca més enllà de
-`id` i `nom`.
-
-### Ordenació i precedència
-
-La ruta usa el camp `ordre` desat per US12-T2. Per a una mateixa comanda,
-`recollida.ordre < lliurament.ordre`.
-
-El desempat secundari implementat a US12-T2 és:
-
-1. `hora_inici_lliurament`;
-2. identificador de comanda;
-3. identificador de parada.
-
-No s'ha acordat que aquest desempat sigui el resultat definitiu per proximitat
-o zones geogràfiques.
 
 ### Errors
 
@@ -257,73 +169,81 @@ o zones geogràfiques.
 }
 ```
 
-**409 Conflict** si les parades contenen dades incoherents i el càlcul no pot
-generar una seqüència vàlida:
+**409 Conflict** si les dades de les parades són incoherents i no es pot
+calcular un ordre vàlid:
 
 ```json
 {
   "detail": "La ruta conté dades inconsistents."
 }
 ```
+## Parades de devolucions (US9)
 
-## Consultar el recorregut pels carrers
+Quan un usuari programa una devolució amb recollida a casa
+(`POST /api/prestecs/devolucions/`, vegeu `docs/api-prestecs.md`), s'assigna a
+un repartidor amb el mateix criteri que les comandes i entra a la seva ruta
+d'aquell dia amb dues parades:
 
-`GET /api/prestecs/repartidor/ruta-avui/recorregut/`
+| Parada | On | `adreca` |
+|---|---|---|
+| `recollida` | A casa de l'usuari. | `biblioteca = null` i `text` amb l'adreça de recollida. |
+| `lliurament` | A la biblioteca dels llibres. | `biblioteca` amb `id` i `nom`, i `text = null`. |
 
-Requereix un repartidor actiu amb el perfil validat. No té paràmetres de ruta
-ni cos de petició. Els paràmetres de query no formen part del contracte. La
-ruta consultada correspon sempre al repartidor autenticat i a la data local
-actual.
+És a dir, al revés que en una comanda. El frontend les distingeix perquè
+`devolucio` no és `null` (i `comanda` sí).
 
-El recorregut es calcula amb les parades retornades per
-`GET /api/prestecs/repartidor/ruta-avui/`, en el seu ordre. S'ometen del càlcul
-les parades que no tenen latitud o longitud. Cada punt es representa en l'ordre
-`[longitud, latitud]`.
-
-### Resposta correcta
-
-**200 OK** quan el servei calcula el recorregut:
+Les devolucions ocupen forats del repartidor igual que les comandes: una
+comanda i una devolució no poden tenir la mateixa franja. Si no hi ha cap
+forat, la devolució es queda programada sense repartidor fins que l'ordre
+`assigna_comandes` la pugui assignar.
 
 ```json
 {
-  "geometria": [
-    [2.173404, 41.385064],
-    [2.174355, 41.403629]
+  "id": 31,
+  "ordre": 1,
+  "tipus": "recollida",
+  "comanda": null,
+  "devolucio": 4,
+  "estat": "programada",
+  "estat_parada": "pendent",
+  "motiu": "",
+  "llibres": [
+    { "id": 7, "titol": "La plaça del Diamant", "autor": "Mercè Rodoreda", "portada": "" }
   ],
-  "distancia_m": 1250.5,
-  "durada_s": 420
+  "adreca": {
+    "biblioteca": null,
+    "text": "C/ de la Muntanya 12, Barcelona",
+    "latitud": 41.4,
+    "longitud": 2.16
+  }
 }
+```
 
-Sense recorregut
-Si no hi ha ruta per avui, queden menys de dues parades amb coordenades vàlides
-o el servei de routing no es pot utilitzar o retorna una resposta invàlida,
-l'endpoint retorna 200 OK amb:
+Completar les parades d'una devolució
+(`POST /api/prestecs/repartidor/parades/<id>/completar/`):
 
-{
-  "geometria": null,
-  "distancia_m": null,
-  "durada_s": null
-}
+- la recollida passa la devolució de `programada` a `recollida` i l'usuari rep
+  la notificació "El repartidor ha recollit els llibres i els porta a la
+  biblioteca.". A partir d'aquí l'usuari ja no la pot cancel·lar;
+- el lliurament a la biblioteca no canvia la devolució ni tanca els préstecs: ho
+  fa la biblioteca quan marca la devolució com a rebuda;
+- completar el lliurament abans de la recollida retorna **409** amb
+  `{"detail": "Primer has de completar la recollida d'aquesta devolució a casa de l'usuari."}`;
+- completar qualsevol parada d'una devolució cancel·lada retorna **409** amb
+  `{"detail": "La devolució no permet completar aquesta parada."}`.
 
-Errors
-401 Unauthorized sense autenticació o amb un token invàlid/caducat:
+La resposta porta `devolucio` amb l'`id` de la devolució i `comanda` a `null`.
 
-{
-  "detail": "Credencials d'autenticació no disponibles."
-}
+Marcar-les com a fallides
+(`POST /api/prestecs/repartidor/parades/<id>/fallida/`):
 
-403 Forbidden si l'usuari no és un repartidor actiu amb perfil validat:
+- si falla la recollida, la devolució continua `programada`: les altres parades
+  pendents es cancel·len i es busca un altre forat, com amb les comandes;
+- si falla el lliurament, el repartidor ja té els llibres i la devolució continua
+  `recollida`: la biblioteca la rebrà quan li arribin.
 
-{
-  "detail": "No té permisos per realitzar aquesta acció."
-}
-
-409 Conflict si les dades de les parades són incoherents i no es pot
-calcular un ordre vàlid:
-
-{
-  "detail": "La ruta conté dades inconsistents."
-}
+Si l'usuari cancel·la la devolució abans de la recollida, les seves parades
+pendents passen a `cancellada` i deixen de sortir a la ruta.
 
 # Bloc 2 — Parades de la ruta (US13)
 

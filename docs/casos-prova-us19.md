@@ -227,7 +227,7 @@ manera provisional 30 dies fins que el Product Owner decideixi una altra cosa.
 | CA2: mostrar títol, biblioteca i data límit | CP-US19-02 | Cobert |
 | CA3: ordenar per data límit | CP-US19-03 | Cobert |
 | CA4: destacar el termini superat | CP-US19-04 | Cobert |
-| CA5: accedir a programar la devolució | CP-US19-05 | Pendent de la US9 i de confirmar D2 |
+| CA5: accedir a programar la devolució | CP-US19-05, CP-US9-01, CP-US9-07 | Pendent del frontend de la US9 (US9-T6) |
 | CA6: missatge quan la llista és buida | CP-US19-06 | Cobert |
 
 ## Decisions i abast
