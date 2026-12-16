@@ -166,7 +166,7 @@ tenint els llibres en préstec.
 |---|---|---|
 | `prestecs` | Sí | Llista d'`id` de préstecs oberts de l'usuari, tots de la mateixa biblioteca. |
 | `tipus` | Sí | `biblioteca` o `domicili`. |
-| `adreca_recollida` | No | Només per a `domicili`. Si no s'envia, és `null` o és buida, es fa servir l'adreça del perfil. Amb `biblioteca` s'ignora. |
+| `adreca_recollida` | No | Només per a `domicili`. Si no s'envia, és `null` o és buida, es fa servir l'adreça predeterminada de l'usuari (`carrer, pis, codi_postal municipi`) i, si no en té, la del perfil (US33). Amb `biblioteca` s'ignora. |
 
 ```json
 { "prestecs": [21, 22], "tipus": "domicili", "adreca_recollida": "C/ de la Muntanya 12, Barcelona" }
@@ -186,7 +186,7 @@ Errors (**400 Bad Request**; no es crea cap devolució):
 | Algun préstec ja té una devolució programada o recollida | `{"prestecs": ["Algun dels llibres ja té la devolució programada."], "ja_programats": [21]}` |
 | Sense `tipus` | `{"tipus": ["Aquest camp és obligatori."]}` |
 | `tipus` diferent de `biblioteca` i `domicili` | `{"tipus": ["Tria portar els llibres a la biblioteca o la recollida a casa."]}` |
-| `domicili` sense adreça ni a la petició ni al perfil | `{"adreca_recollida": ["Indica l'adreça on s'han de recollir els llibres."]}` |
+| `domicili` sense adreça ni a la petició, ni predeterminada, ni al perfil | `{"adreca_recollida": ["Indica l'adreça on s'han de recollir els llibres."]}` |
 
 `ja_programats` diu quins préstecs ja tenen una devolució en curs, perquè el frontend els pugui assenyalar.
 

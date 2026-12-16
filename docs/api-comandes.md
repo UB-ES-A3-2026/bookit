@@ -151,7 +151,7 @@ Les biblioteques que tenen cada llibre en estoc les dona l'endpoint de la US5.
 | `biblioteca` | enter | Sí | `id` d'una biblioteca activa. |
 | `llibres` | llista d'enters | Sí | `id` dels llibres, entre 1 i el límit de llibres per comanda, sense repetir. |
 | `tipus_lliurament` | text | No | `domicili` (per defecte) o `recollida`. |
-| `adreca_lliurament` | text | No | Només per a `domicili`. Si no s'envia, és `null` o és buida, s'usa l'adreça del perfil de l'usuari. Amb `recollida` s'ignora. |
+| `adreca_lliurament` | text | No | Només per a `domicili`. Si no s'envia, és `null` o és buida, s'usa l'adreça predeterminada de l'usuari (`carrer, pis, codi_postal municipi`) i, si no en té, la del perfil (US33). Amb `recollida` s'ignora. |
 
 ```json
 {
@@ -186,7 +186,7 @@ contractes.
 | Més llibres que el límit per comanda | `llibres` | `Has superat el límit de llibres per aquesta comanda, elimina un per continuar` |
 | Algun llibre no té exemplars disponibles a la biblioteca | `llibres` | `Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera` |
 | `tipus_lliurament` no és `domicili` ni `recollida` | `tipus_lliurament` | `Tria lliurament a domicili o recollida a la biblioteca.` |
-| `domicili` sense adreça, ni a la petició ni al perfil | `adreca_lliurament` | `Indica l'adreça de lliurament.` |
+| `domicili` sense adreça, ni a la petició, ni predeterminada, ni al perfil | `adreca_lliurament` | `Indica l'adreça de lliurament.` |
 | `domicili`, o sense `tipus_lliurament`, amb la resta de dades correctes | `tipus_lliurament` | `Per demanar una comanda a domicili, primer has de pagar l'enviament.` |
 
 Els missatges del límit i de l'estoc són literals dels criteris d'acceptació de la US6 i els tests els comproven
