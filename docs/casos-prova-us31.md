@@ -1,10 +1,8 @@
 # Casos de prova: gestionar el meu compte (US31)
 
-Casos de prova de la US31, elaborats a partir dels criteris d'acceptació i de
-les tasques de la història. Els endpoints encara no estan fets (US31-T1 a T3) i
-el contracte és la US31-T5: aquí es fixa el comportament que s'espera, i les
-rutes i els missatges marcats com a "[a concretar a la T5]" s'ajustaran al
-contracte quan existeixi. Serveixen de base per als tests de l'API i E2E.
+Casos de prova de la US31, elaborats a partir dels criteris d'acceptació, dels
+endpoints de la US31-T1 a T3 i del contracte `docs/api-compte.md` (US31-T5).
+Serveixen de base per als tests de l'API i E2E.
 Qualsevol canvi d'aquest document passa per pull request.
 
 ## Història i criteris d'acceptació
@@ -34,14 +32,13 @@ Qualsevol canvi d'aquest document passa per pull request.
   el README i `docker compose up -d --wait`.
 - Comptes de prova amb dades sintètiques; no s'utilitzen dades personals reals.
 - Endpoints:
-  - `GET /api/auth/me/`: dades de l'usuari del token. Ara retorna `id`, `nom`,
-    `correu` i `rol` (`docs/api-auth.md`); el perfil també necessita l'adreça i
-    el carnet [a concretar a la T5].
+  - `GET /api/auth/me/`: dades de l'usuari del token. Retorna `id`, `nom`,
+    `correu` i `rol` i, per al rol `usuari`, també `adreca` i `num_carnet`.
   - `PATCH /api/auth/me/`: editar el nom, l'adreça i el carnet (US31-T1).
-  - Endpoint per canviar la contrasenya amb la sessió iniciada (US31-T2)
-    [ruta a concretar a la T5].
-  - Endpoint per esborrar el compte amb la contrasenya (US31-T3) [ruta a
-    concretar a la T5].
+  - `POST /api/auth/contrasenya/`: canviar la contrasenya amb la sessió
+    iniciada (US31-T2).
+  - `POST /api/auth/me/esborrar/`: esborrar el compte amb la contrasenya
+    (US31-T3).
   - `POST /api/auth/login/`: inici de sessió (`docs/api-auth.md`).
 - Les regles de la contrasenya són les del registre (`docs/api-registre.md`): els
   validadors de Django configurats (llargada mínima, no massa semblant a les
@@ -151,7 +148,8 @@ Qualsevol canvi d'aquest document passa per pull request.
   `rol`, `id` i `is_active` amb valors diferents.
 - **Resultat esperat**:
   - Aquests camps no es fan servir: el correu, el rol i l'estat del compte no
-    canvien [si s'ignoren o es rebutgen amb un `400`, a concretar a la T5].
+    canvien. La petició no es rebutja: aquests camps s'ignoren i, si porta
+    altres camps vàlids, es desen i retorna `200 OK`.
   - L'usuari A continua iniciant sessió amb el mateix correu.
 - **Tipus**: error.
 - **Automatització**: pytest-django.
@@ -166,11 +164,13 @@ Qualsevol canvi d'aquest document passa per pull request.
   3. Intentar iniciar sessió amb l'antiga.
   4. Repetir els passos 1 i 2 amb la biblioteca A i el repartidor R.
 - **Resultat esperat**:
-  - El canvi retorna una resposta correcta i la pàgina en mostra la confirmació.
+  - El canvi retorna `200 OK` amb `{"detail": "Has canviat la contrasenya."}`
+    i la pàgina en mostra la confirmació.
   - Amb la contrasenya nova s'inicia sessió; amb l'antiga, `401` amb
     `El correu o la contrasenya no són correctes.`.
   - Els tres rols poden canviar la contrasenya.
-  - La sessió oberta en fer el canvi continua funcionant [a concretar a la T5].
+  - La sessió oberta en fer el canvi continua funcionant: els tokens no tenen
+    llista negra i valen fins que caduquen.
 - **Tipus**: correcte.
 - **Automatització**: pytest-django i Playwright.
 
@@ -184,9 +184,10 @@ Qualsevol canvi d'aquest document passa per pull request.
      correu.
 - **Resultat esperat**:
   - Totes les peticions retornen `400 Bad Request` amb l'error al camp
-    corresponent [missatge de la contrasenya actual incorrecta a concretar a la
-    T5]. Les regles de la nova donen els missatges dels validadors de Django,
-    com al registre.
+    corresponent. Una contrasenya actual incorrecta dona
+    `{"contrasenya_actual": ["La contrasenya actual no és correcta."]}`, un camp
+    absent o buit, `Aquest camp és obligatori.`, i les regles de la nova, els
+    missatges dels validadors de Django, com al registre.
   - La contrasenya no canvia: l'usuari A continua iniciant sessió amb l'antiga.
   - Cap resposta no conté cap contrasenya.
 - **Tipus**: error.
@@ -202,7 +203,7 @@ Qualsevol canvi d'aquest document passa per pull request.
   2. Intentar fer servir el token que tenia (per exemple, `GET /api/auth/me/`).
   3. Intentar iniciar sessió amb el correu i la contrasenya de l'usuari A.
 - **Resultat esperat**:
-  - L'esborrat retorna una resposta correcta.
+  - L'esborrat retorna `204 No Content`.
   - El frontend tanca la sessió i porta l'usuari a l'inici.
   - El token antic ja no serveix: `401` (`User is inactive`, codi
     `user_inactive`).
@@ -225,7 +226,8 @@ Qualsevol canvi d'aquest document passa per pull request.
   - La comanda i el préstec continuen existint, amb els llibres, les dates i la
     biblioteca.
   - Enlloc no surten el nom, el correu, l'adreça ni el carnet de l'usuari A
-    [com es mostra l'usuari esborrat, a concretar a la T5].
+    L'usuari de les comandes es mostra com a `Compte esborrat`, i les comandes i
+    les devolucions ja no tenen l'adreça de lliurament o de recollida.
   - El correu i el carnet queden lliures i el registre nou funciona.
 - **Tipus**: correcte.
 - **Automatització**: pytest-django.
@@ -241,7 +243,10 @@ Qualsevol canvi d'aquest document passa per pull request.
   3. Com a usuari A amb comandes `lliurada` i `cancellada` i préstecs tornats.
 - **Resultat esperat**:
   - En els passos 1 i 2, la petició retorna un error que explica el motiu
-    [codi i missatge a concretar a la T5]. El compte i totes les dades es queden
+    (`409 Conflict`): `No pots esborrar el compte mentre tinguis llibres en
+    préstec. Torna'ls primer.` o `No pots esborrar el compte mentre tinguis
+    comandes en curs. Espera que t'arribin o cancel·la-les primer.`. El compte i
+    totes les dades es queden
     igual i la sessió continua oberta.
   - La pàgina mostra el motiu.
   - En el pas 3, el compte es pot esborrar: les comandes acabades i els
@@ -255,8 +260,9 @@ Qualsevol canvi d'aquest document passa per pull request.
 - **Passos**: com a usuari A, demanar esborrar el compte amb una contrasenya
   incorrecta i sense contrasenya.
 - **Resultat esperat**:
-  - La petició retorna `400 Bad Request` amb l'error a la contrasenya [missatge
-    a concretar a la T5].
+  - La petició retorna `400 Bad Request` amb
+    `{"contrasenya": ["La contrasenya no és correcta."]}`, o amb
+    `Aquest camp és obligatori.` si no n'hi ha.
   - El compte no s'esborra i la sessió continua oberta.
   - La pàgina mostra l'error.
 - **Tipus**: error.
@@ -295,13 +301,16 @@ Qualsevol canvi d'aquest document passa per pull request.
 
 | Criteri d'acceptació | Casos que el cobreixen | Cobertura |
 |---|---|---|
-| CA1: consultar i editar el perfil, carnet únic | CP-US31-01 a CP-US31-05, CP-US31-12 | Definit, pendent de la T1 i la T6 |
-| CA2: canviar la contrasenya, tots els rols | CP-US31-06, CP-US31-07, CP-US31-12 | Definit, pendent de la T2 i la T6 |
-| CA3: esborrar el compte amb la contrasenya, sense res en curs | CP-US31-08, CP-US31-10, CP-US31-11, CP-US31-12 | Definit, pendent de la T3 i la T7 |
-| CA4: dades personals esborrades i historial conservat | CP-US31-08, CP-US31-09 | Definit, pendent de la T3 |
-| CA5: la sessió es tanca i no es pot tornar a entrar | CP-US31-08 | Definit, pendent de la T3 i la T7 |
+| CA1: consultar i editar el perfil, carnet únic | CP-US31-01 a CP-US31-05, CP-US31-12 | Cobert a l'API, la pàgina pendent de la T6 |
+| CA2: canviar la contrasenya, tots els rols | CP-US31-06, CP-US31-07, CP-US31-12 | Cobert a l'API, la pàgina pendent de la T6 |
+| CA3: esborrar el compte amb la contrasenya, sense res en curs | CP-US31-08, CP-US31-10, CP-US31-11, CP-US31-12 | Cobert a l'API, la pàgina pendent de la T7 |
+| CA4: dades personals esborrades i historial conservat | CP-US31-08, CP-US31-09 | Cobert |
+| CA5: la sessió es tanca i no es pot tornar a entrar | CP-US31-08 | Cobert a l'API, el tancament de sessió del frontend pendent de la T7 |
 
-Els tests de l'API seran els de la US31-T1 a T4, i els E2E, els de la US31-T10.
+Els casos de l'API els cobreixen `backend/usuaris/test_editar_perfil.py`
+(US31-T1), `test_canvi_contrasenya.py` (US31-T2), `test_esborrar_compte.py`
+(US31-T3) i `test_flux_compte.py` (US31-T4, flux complet i operacions alhora).
+Els E2E seran els de la US31-T10.
 
 ## Decisions i abast
 
