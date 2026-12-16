@@ -27,6 +27,11 @@ NOTIFICACIONS = {
 # Mentre la comanda no tingui repartidor assignat (US12), no en podem dir el nom.
 EN_CAMI_SENSE_REPARTIDOR = "El repartidor ja porta la teva comanda. Està en camí!"
 
+NOTIFICACIONS_RECOLLIDA = {
+    Estat.PREPARADA: "La teva comanda ja està llesta per recollir a {biblioteca}.",
+    Estat.LLIURADA: "Has recollit la teva comanda a {biblioteca}. Gaudeix del teu llibre!",
+}
+
 
 class TransicioNoPermesa(Exception):
     """La comanda no pot passar de l'estat actual al que es demana."""
@@ -125,8 +130,17 @@ def desa_coordenades_lliurament(comanda):
     return coordenades is not None
 
 
-def text_notificacio(estat, repartidor=None):
+def text_notificacio(estat, repartidor=None, comanda=None):
     """Text de la notificació d'una comanda que passa a `estat`."""
+    if (
+        comanda is not None
+        and comanda.tipus_lliurament == Comanda.TipusLliurament.RECOLLIDA
+        and estat in NOTIFICACIONS_RECOLLIDA
+    ):
+        perfil_biblioteca = getattr(comanda.biblioteca, "biblioteca", None)
+        nom_biblioteca = getattr(perfil_biblioteca, "nom", None) or getattr(comanda.biblioteca, "name", None)or "la biblioteca"
+        return NOTIFICACIONS_RECOLLIDA[estat].format(biblioteca=nom_biblioteca)
+
     if estat == Estat.EN_CAMI:
         if repartidor is None:
             return EN_CAMI_SENSE_REPARTIDOR
@@ -139,7 +153,7 @@ def notifica(comanda, repartidor=None):
     return Notificacio.objects.create(
         usuari_id=comanda.usuari_id,
         comanda=comanda,
-        text=text_notificacio(comanda.estat, repartidor),
+        text=text_notificacio(comanda.estat, repartidor, comanda=comanda),
     )
 
 
@@ -271,6 +285,18 @@ class LliuramentSenseRecollida(ParadaAmbComandaInvalida):
         )
 
 
+class ParadaDUnDiaFutur(Exception):
+    """La parada és d'una ruta de demà o d'un altre dia que encara no ha arribat."""
+
+    def __init__(self):
+        super().__init__("Aquesta parada és d'una ruta d'un altre dia i encara no es pot marcar.")
+
+
+def comprova_que_la_ruta_es_d_avui_o_d_abans(parada):
+    """La ruta de demà només es pot consultar (US25): les parades no es poden marcar."""
+    if parada.ruta.data > timezone.localdate():
+        raise ParadaDUnDiaFutur()
+
 def bloqueja_devolucio_de_la_parada(parada):
     """Si la parada és d'una devolució (US9), bloqueja la devolució abans que la parada.
 
@@ -309,6 +335,8 @@ def completa_parada(parada):
             .select_related("ruta", "comanda", "devolucio")
             .get(pk=parada.pk)
         )
+
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
 
         if parada.estat == Parada.Estat.COMPLETADA:
             raise ParadaJaCompletada()
@@ -377,6 +405,8 @@ def fallar_parada(parada, motiu):
             .get(pk=parada.pk)
         )
 
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
+
         if parada.estat == Parada.Estat.FALLIDA:
             if parada.motiu == motiu:
                 return parada
@@ -437,3 +467,5 @@ def torna_a_planificar(comanda, parada_fallida):
         ]
     )
     assigna_comanda(comanda)
+
+

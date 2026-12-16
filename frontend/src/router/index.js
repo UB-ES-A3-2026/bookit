@@ -18,6 +18,7 @@ import FrangesView from "../views/FrangesView.vue";
 import RutaView from "../views/RutaView.vue";
 import SearchView from "../views/SearchView.vue";
 import VerifyLibraryView from "../views/VerifyLibraryView.vue";
+import ResetPasswordView from "../views/ResetPasswordView.vue";
 
 // Les franges i la ruta només són per als repartidors.
 export function nomesRepartidors() {
@@ -173,6 +174,12 @@ const router = createRouter({
       name: "verificacio-biblioteca",
       component: VerifyLibraryView,
       meta: { titol: "Verificació del compte" },
+    },
+    {
+      path: "/canviar-contrasenya/:uidb64/:token",
+      name: "restablir-contrasenya",
+      component: ResetPasswordView,
+      meta: { titol: "Crear una contrasenya nova" },
     },
     {
       path: "/cerca",

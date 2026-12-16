@@ -2,6 +2,7 @@
 
 Acord entre backend i frontend sobre l'endpoint de registre. El backend l'implementa a US1-T3 (serializer),
 US1-T4 (endpoint) i US1-T6 (tests); el frontend s'hi connecta a US1-T9 i QA en treu els casos de prova a US1-T12.
+A US24 el registre passa a deixar la sessió iniciada i la resposta inclou els tokens.
 Qualsevol canvi d'aquest document passa per pull request i s'avisa les dues parts.
 
 ## Endpoint
@@ -50,14 +51,25 @@ El tipus de compte no s'envia: el registre sempre crea un compte amb rol `usuari
   "correu": "anna@example.com",
   "adreca": "C/ Major 1, 08001 Barcelona",
   "num_carnet": "1234567890",
-  "rol": "usuari"
+  "rol": "usuari",
+  "access": "<token JWT d'accés>",
+  "refresh": "<token JWT de refresc>"
 }
 ```
+
+El registre deixa la sessió iniciada (US24): `access` i `refresh` són els mateixos tokens que retorna
+`POST /api/auth/login/`, amb la mateixa durada i el mateix ús (vegeu `docs/api-auth.md`). El frontend els desa
+igual que en iniciar sessió i porta l'usuari directament a l'aplicació, sense passar per la pantalla d'inici de
+sessió.
+
+Només el registre d'usuari retorna tokens. El registre de repartidor (`docs/api-registre-repartidor.md`) i el de
+biblioteca continuen sense retornar-ne, perquè el compte queda pendent d'aprovació o de verificació del correu.
 
 ## Errors
 
 **400 Bad Request**. Els errors s'agrupen per camp, amb una llista de missatges per a cada camp (format per
 defecte de Django REST Framework). El frontend mostra cada missatge sota el camp corresponent (US1-T9).
+Una resposta d'error no inclou mai tokens ni crea cap compte.
 
 ```json
 {

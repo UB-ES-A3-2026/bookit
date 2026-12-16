@@ -63,6 +63,8 @@ def amb_disponibilitat_i_valoracions(llibres):
 
 class CercaLlibresPagination(PageNumberPagination):
     page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 100
 
 
 class CercaLlibresView(generics.ListAPIView):
@@ -74,19 +76,17 @@ class CercaLlibresView(generics.ListAPIView):
     pagination_class = CercaLlibresPagination
 
     def get_queryset(self):
+        # Sense `q` es llista tot el catàleg, paginat.
         cerca = self.request.query_params.get("q", "").strip()
-        if not cerca:
-            return Llibre.objects.none()
-
-        return (
-            amb_disponibilitat_i_valoracions(Llibre.objects.all())
-            .filter(
+        llibres = Llibre.objects.all()
+        if cerca:
+            llibres = llibres.filter(
                 Q(titol__icontains=cerca)
                 | Q(autor__icontains=cerca)
                 | Q(isbn__icontains=cerca)
             )
-            .order_by("titol", "id")
-        )
+
+        return amb_disponibilitat_i_valoracions(llibres).order_by("titol", "id")
 
 
 class CatalegBibliotecaView(generics.ListCreateAPIView):

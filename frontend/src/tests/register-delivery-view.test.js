@@ -1,5 +1,6 @@
 import axios from "axios";
 import { mount } from "@vue/test-utils";
+import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RegisterView from "../views/RegisterView.vue";
 
@@ -22,6 +23,7 @@ vi.mock("vue-router", () => ({
 function muntaRegistre() {
   return mount(RegisterView, {
     global: {
+      plugins: [createPinia()],
       components: {
         RouterLink: {
           template: "<a><slot /></a>",

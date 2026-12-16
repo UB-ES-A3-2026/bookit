@@ -194,3 +194,33 @@ def test_si_falla_l_avis_la_recollida_no_queda_completada(client_repartidor, rec
     assert recollida.completada_el is None
     assert comanda.estat == Estat.PREPARADA
     assert not comanda.canvis_estat.exists()
+
+
+@pytest.mark.django_db
+def test_flux_complet_de_domicili_desa_els_textos_literals(
+    biblioteca, comanda, recollida, lliurament, client_repartidor, repartidor
+):
+    biblioteca.is_active = True
+    biblioteca.save(update_fields=["is_active"])
+
+    comanda.estat = Estat.REBUDA
+    comanda.save(update_fields=["estat"])
+
+    client_biblioteca = APIClient()
+    client_biblioteca.force_authenticate(biblioteca)
+
+    resposta_preparada = client_biblioteca.post(
+        f"/api/prestecs/biblioteca/comandes/{comanda.pk}/preparada/"
+    )
+    assert resposta_preparada.status_code == 200
+
+    assert completa(client_repartidor, recollida).status_code == 200
+    assert completa(client_repartidor, lliurament).status_code == 200
+
+    assert list(
+        comanda.notificacions.order_by("creada", "id").values_list("text", flat=True)
+    ) == [
+        "La teva comanda ja està preparada i aviat sortirà cap a casa teva",
+        f"En/Na {repartidor.name} ja porta la teva comanda. Està en camí!",
+        "La teva comanda s'ha lliurat correctament. Gaudeix del teu llibre!",
+    ]
