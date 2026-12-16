@@ -91,6 +91,7 @@ describe("estructura de les pàgines del compte", () => {
       "Els meus préstecs",
       "La meva llista d'espera",
       "Adreces de lliurament",
+      "El meu perfil",
       "Tornar a l'inici",
     ]);
     expect(enllacosBarra().map((enllac) => enllac.attributes("href"))).toEqual([
@@ -99,6 +100,7 @@ describe("estructura de les pàgines del compte", () => {
       "/prestecs",
       "/llista-espera",
       "/adreces",
+      "/perfil",
       "/",
     ]);
   });

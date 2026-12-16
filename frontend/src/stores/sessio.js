@@ -80,6 +80,23 @@ export const useSessioStore = defineStore("sessio", {
       });
     },
 
+    // Desa a la sessió les dades del perfil que acaben de canviar (US31-T6), perquè
+    // la capçalera i el menú mostrin el nom nou sense tornar a iniciar sessió.
+    actualitzarUsuari(dades) {
+      if (!this.accessToken) {
+        return;
+      }
+
+      this.usuari = { ...(this.usuari ?? {}), ...dades };
+
+      desarSessio({
+        accessToken: this.accessToken,
+        refreshToken: this.refreshToken,
+        usuari: this.usuari,
+        rol: this.rol,
+      });
+    },
+
     tancarSessio() {
       this.accessToken = null;
       this.refreshToken = null;

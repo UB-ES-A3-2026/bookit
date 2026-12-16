@@ -21,6 +21,7 @@ const NOMS_RUTES = [
   "espai-repartidor",
   "ruta-repartidor",
   "franges-repartidor",
+  "perfil",
 ];
 
 let wrapper;
@@ -84,6 +85,7 @@ describe("menú de l'usuari de la capçalera", () => {
       "Els meus préstecs",
       "La meva llista d'espera",
       "Les meves adreces",
+      "El meu perfil",
     ]);
   });
 
@@ -107,6 +109,7 @@ describe("menú de l'usuari de la capçalera", () => {
       "Afegir un llibre",
       "Comandes pendents",
       "Devolucions pendents",
+      "El meu compte",
     ]);
   });
 
@@ -119,6 +122,7 @@ describe("menú de l'usuari de la capçalera", () => {
       "Espai del repartidor",
       "La meva ruta d'avui",
       "Franges de disponibilitat",
+      "El meu compte",
     ]);
   });
 

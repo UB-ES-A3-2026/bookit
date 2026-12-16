@@ -15,6 +15,9 @@ prova a US2-T14. Qualsevol canvi d'aquest document passa per pull request i s'av
 | `POST /api/auth/refresh/` | Pública (cal el token de refresc al cos) | Obté un token d'accés nou. |
 | `GET /api/auth/me/` | `Authorization: Bearer <access>` | Retorna les dades i el rol de l'usuari. |
 
+Editar el perfil (`PATCH /api/auth/me/`), canviar la contrasenya (`POST /api/auth/contrasenya/`) i esborrar el
+compte (`POST /api/auth/me/esborrar/`) són a `docs/api-compte.md` (US31).
+
 Peticions i respostes en JSON (`Content-Type: application/json`). Les peticions amb un altre mètode HTTP reben
 **405 Method Not Allowed**.
 
@@ -149,7 +152,7 @@ Requereix la capçalera `Authorization: Bearer <access>`. No té cos.
 
 ### Resposta correcta
 
-**200 OK**. Els mateixos camps per als tres rols.
+**200 OK**. Els tres rols reben aquests camps:
 
 | Camp | Tipus | Descripció |
 |---|---|---|
@@ -158,18 +161,22 @@ Requereix la capçalera `Authorization: Bearer <access>`. No té cos.
 | `correu` | text | Correu electrònic, en minúscules. |
 | `rol` | text | `usuari`, `repartidor` o `biblioteca`. |
 
+Des de la US31, el rol `usuari` també rep `adreca` i `num_carnet`, que es poden editar des de "El meu perfil"
+(`docs/api-compte.md`).
+
 ```json
 {
   "id": 1,
   "nom": "Anna Puig",
   "correu": "anna@example.com",
-  "rol": "usuari"
+  "rol": "usuari",
+  "adreca": "C/ Major 1, 08001 Barcelona",
+  "num_carnet": "1234567890"
 }
 ```
 
-`adreca` i `num_carnet` no s'hi inclouen perquè només tenen sentit per al rol `usuari`: els repartidors i les
-biblioteques tenen l'adreça buida i un carnet generat internament que no s'ha d'exposar. La contrasenya no
-s'inclou mai.
+Els repartidors i les biblioteques no reben `adreca` ni `num_carnet`: tenen l'adreça buida o la de la biblioteca i
+un carnet generat internament que no s'ha d'exposar. La contrasenya no s'inclou mai.
 
 ### Errors
 
