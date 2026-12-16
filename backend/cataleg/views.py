@@ -33,6 +33,8 @@ from usuaris.models import Adreca, Usuari
 
 class CercaLlibresPagination(PageNumberPagination):
     page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 100
 
 
 class CercaLlibresView(generics.ListAPIView):
@@ -45,20 +47,21 @@ class CercaLlibresView(generics.ListAPIView):
 
     def get_queryset(self):
         cerca = self.request.query_params.get("q", "").strip()
-        if not cerca:
-            return Llibre.objects.none()
+        llibres = Llibre.objects.all()
+
+        if cerca:
+            llibres = llibres.filter(
+                Q(titol__icontains=cerca)
+                | Q(autor__icontains=cerca)
+                | Q(isbn__icontains=cerca)
+            )
 
         exemplar_disponible = ExemplarBiblioteca.objects.filter(
             llibre_id=OuterRef("pk"),
             quantitat__gt=0,
         )
         return (
-            Llibre.objects.filter(
-                Q(titol__icontains=cerca)
-                | Q(autor__icontains=cerca)
-                | Q(isbn__icontains=cerca)
-            )
-            .annotate(
+            llibres.annotate(
                 disponible=Exists(exemplar_disponible),
                 mitjana_valoracions_cerca=Avg("valoracions__puntuacio"),
                 nombre_valoracions_cerca=Count(
