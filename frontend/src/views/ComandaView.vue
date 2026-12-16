@@ -10,6 +10,7 @@ import {
   obtenirCostosLliurament,
 } from "../services/prestecs.js";
 import { useLlistaEspera } from "../utils/llistaEspera.js";
+import { adrecaPredeterminada } from "../services/adreces.js";
 
 const router = useRouter();
 const comanda = useComandaStore();
@@ -28,7 +29,17 @@ const llistaEspera = useLlistaEspera();
 
 // Tipus de lliurament i cost d'enviament (US7).
 const tipus = ref("domicili");
-const adreca = ref(sessio.usuari?.adreca ?? sessio.usuari?.address ?? "");
+const adrecaPerfil = sessio.usuari?.adreca ?? sessio.usuari?.address ?? "";
+const adreca = ref(adrecaPerfil);
+
+// L'adreça de lliurament surt amb la predeterminada de l'usuari i, si no en
+// té, amb la del perfil (US33). No es toca si l'usuari ja l'ha canviat.
+async function carregaAdrecaPredeterminada() {
+  const predeterminada = await adrecaPredeterminada();
+  if (predeterminada && adreca.value === adrecaPerfil) {
+    adreca.value = predeterminada;
+  }
+}
 const costos = ref({ domicili: "0.00", recollida: "0.00" });
 const carregantCostos = ref(true);
 const costActual = computed(() =>
@@ -123,7 +134,10 @@ async function confirma() {
   }
 }
 
-onMounted(carregaCostos);
+onMounted(() => {
+  carregaCostos();
+  carregaAdrecaPredeterminada();
+});
 </script>
 
 <template>
