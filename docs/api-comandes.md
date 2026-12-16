@@ -240,7 +240,8 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
 | Camp | Tipus | Descripció |
 |---|---|---|
 | `id` | enter | Identificador de la notificació. |
-| `comanda` | enter | `id` de la comanda a la qual fa referència. |
+| `comanda` | enter o `null` | `id` de la comanda a la qual fa referència. `null` si és d'una devolució. |
+| `devolucio` | enter o `null` | `id` de la devolució a la qual fa referència (US9, vegeu `docs/api-prestecs.md`). `null` si és d'una comanda. |
 | `text` | text | El text de la notificació (vegeu [Notificacions](#notificacions)). |
 | `llegida` | booleà | Si l'usuari ja l'ha llegida. |
 | `creada` | text | Data i hora en què es va crear (ISO 8601). |
@@ -250,6 +251,7 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
   {
     "id": 31,
     "comanda": 12,
+    "devolucio": null,
     "text": "La teva comanda ja està preparada i aviat sortirà cap a casa teva",
     "llegida": false,
     "creada": "2026-11-17T09:05:00Z"
@@ -257,6 +259,7 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
   {
     "id": 30,
     "comanda": 12,
+    "devolucio": null,
     "text": "La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant",
     "llegida": true,
     "creada": "2026-11-16T16:20:00Z"

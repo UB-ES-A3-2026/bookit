@@ -1,13 +1,16 @@
-# Contracte de l'API del repartidor (US12, US13, US14 i US25)
+# Contracte de l'API del repartidor (US12, US13, US14, US25 i US9)
 
-Acord entre backend i frontend sobre la ruta del dia, la ruta de l'endemà, les
-parades i les franges horàries del repartidor.
+Acord entre backend i frontend sobre la ruta del dia, la ruta de l'endemà,
+les parades i les franges horàries del repartidor. Des de la US9, la ruta també
+inclou les parades de les devolucions amb recollida a casa (vegeu [Parades de
+devolucions](#parades-de-devolucions-us9)).
 
 **Estat**:
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
 - `[implementat]` la consulta de la ruta del dia següent (US25-T1);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
+- `[implementat]` les parades de les devolucions amb recollida a casa (US9-T3);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
 - `[pendent]` la confirmació de les accions i els estats definitius de les parades.
 
@@ -201,20 +204,21 @@ Exemple amb dues parades d'una mateixa comanda:
 | `id` | enter | No | Sí | Identificador de la parada. |
 | `ordre` | enter | No | Sí | Posició calculada dins de la ruta, començant per `1`. |
 | `tipus` | text | No | Sí | `recollida` o `lliurament`. |
-| `comanda` | enter | No | Sí | Identificador de la comanda associada. |
-| `estat` | text | No | Sí | Estat actual de la comanda. |
+| `comanda` | enter o `null` | Sí | Sí | Identificador de la comanda associada. `null` si la parada és d'una devolució. |
+| `devolucio` | enter o `null` | Sí | Sí | Identificador de la devolució associada (US9). `null` si la parada és d'una comanda. |
+| `estat` | text | No | Sí | Estat actual de la comanda o, en una parada de devolució, de la devolució (`programada`, `recollida`, `rebuda` o `cancellada`). |
 | `estat_parada` | text | No | Sí | Estat de la parada: `pendent`, `completada`, `fallida` o `cancellada`. |
 | `motiu` | text | No | Sí | Motiu d'una parada fallida; text buit en els altres casos. |
-| `llibres` | llista | No | Sí | Llibres de la comanda: `id`, `titol`, `autor` i `portada`. |
+| `llibres` | llista | No | Sí | Llibres de la comanda o de la devolució: `id`, `titol`, `autor` i `portada`. |
 | `adreca` | objecte | No | Sí | Ubicació de la parada i dades de biblioteca quan correspon. |
 
 ### Camps de `adreca`
 
 | Camp | Tipus | Nul | Només lectura | Descripció |
 |---|---|---|---|---|
-| `biblioteca` | objecte o `null` | Sí | Sí | Identificador i nom de la biblioteca en una recollida. |
-| `text` | text o `null` | Sí | Sí | Adreça textual del lliurament: `Comanda.adreca_lliurament` o, si és buida (comandes antigues), `Usuari.address`. |
-| `latitud` | número o `null` | Sí | Sí | Latitud de la parada en graus decimals. Recollida: `Biblioteca.latitud`. Lliurament: `Comanda.latitud_lliurament`. `null` si no se sap (US12-T13). |
+| `biblioteca` | objecte o `null` | Sí | Sí | Identificador i nom de la biblioteca quan la parada és a la biblioteca: la recollida d'una comanda o el lliurament d'una devolució. |
+| `text` | text o `null` | Sí | Sí | Adreça textual quan la parada és a casa de l'usuari. Lliurament d'una comanda: `Comanda.adreca_lliurament` o, si és buida (comandes antigues), `Usuari.address`. Recollida d'una devolució: `Devolucio.adreca_recollida`. |
+| `latitud` | número o `null` | Sí | Sí | Latitud de la parada en graus decimals. A la biblioteca: `Biblioteca.latitud`. A casa de l'usuari: `Comanda.latitud_lliurament` o `Devolucio.latitud_recollida`. `null` si no se sap (US12-T13). |
 | `longitud` | número o `null` | Sí | Sí | Longitud de la parada, amb el mateix origen que `latitud`. |
 
 La separació entre recollida i lliurament és explícita:
@@ -227,13 +231,14 @@ En una recollida no s'exposen camps personals de la biblioteca més enllà de
 
 ### Ordenació i precedència
 
-La ruta usa el camp `ordre` desat per US12-T2. Per a una mateixa comanda,
-`recollida.ordre < lliurament.ordre`.
+La ruta usa el camp `ordre` desat per US12-T2. Per a una mateixa comanda o
+devolució, `recollida.ordre < lliurament.ordre`.
 
 El desempat secundari implementat a US12-T2 és:
 
-1. `hora_inici_lliurament`;
-2. identificador de comanda;
+1. l'hora de la franja: `hora_inici_lliurament` de la comanda o
+   `hora_inici_recollida` de la devolució;
+2. identificador de comanda o de devolució;
 3. identificador de parada.
 
 No s'ha acordat que aquest desempat sigui el resultat definitiu per proximitat
@@ -285,7 +290,8 @@ Serveix perquè el repartidor pugui preparar la feina de l'endemà. Funciona com
 Només hi surten les parades de demà: ni les d'avui ni les de cap altre dia.
 
 Les parades de demà només es poden consultar. Completar-les o marcar-les com a
-fallides retorna **409**, i la parada i la comanda queden com estaven:
+fallides retorna **409**, i la parada, la comanda o la devolució queden
+com estaven:
 
 ```json
 {
@@ -295,7 +301,75 @@ fallides retorna **409**, i la parada i la comanda queden com estaven:
 
 L'endemà, aquestes mateixes parades surten a `ruta-avui` i ja es poden marcar.
 L'ordre pot canviar respecte del que es veia el dia abans si mentrestant s'han
-assignat o cancel·lat comandes, perquè es torna a calcular en cada consulta.
+assignat o cancel·lat comandes o devolucions, perquè es torna a calcular en cada consulta.
+
+## Parades de devolucions (US9)
+
+Quan un usuari programa una devolució amb recollida a casa
+(`POST /api/prestecs/devolucions/`, vegeu `docs/api-prestecs.md`), s'assigna a
+un repartidor amb el mateix criteri que les comandes i entra a la seva ruta
+d'aquell dia amb dues parades:
+
+| Parada | On | `adreca` |
+|---|---|---|
+| `recollida` | A casa de l'usuari. | `biblioteca = null` i `text` amb l'adreça de recollida. |
+| `lliurament` | A la biblioteca dels llibres. | `biblioteca` amb `id` i `nom`, i `text = null`. |
+
+És a dir, al revés que en una comanda. El frontend les distingeix perquè
+`devolucio` no és `null` (i `comanda` sí).
+
+Les devolucions ocupen forats del repartidor igual que les comandes: una
+comanda i una devolució no poden tenir la mateixa franja. Si no hi ha cap
+forat, la devolució es queda programada sense repartidor fins que l'ordre
+`assigna_comandes` la pugui assignar.
+
+```json
+{
+  "id": 31,
+  "ordre": 1,
+  "tipus": "recollida",
+  "comanda": null,
+  "devolucio": 4,
+  "estat": "programada",
+  "estat_parada": "pendent",
+  "motiu": "",
+  "llibres": [
+    { "id": 7, "titol": "La plaça del Diamant", "autor": "Mercè Rodoreda", "portada": "" }
+  ],
+  "adreca": {
+    "biblioteca": null,
+    "text": "C/ de la Muntanya 12, Barcelona",
+    "latitud": 41.4,
+    "longitud": 2.16
+  }
+}
+```
+
+Completar les parades d'una devolució
+(`POST /api/prestecs/repartidor/parades/<id>/completar/`):
+
+- la recollida passa la devolució de `programada` a `recollida` i l'usuari rep
+  la notificació "El repartidor ha recollit els llibres i els porta a la
+  biblioteca.". A partir d'aquí l'usuari ja no la pot cancel·lar;
+- el lliurament a la biblioteca no canvia la devolució ni tanca els préstecs: ho
+  fa la biblioteca quan marca la devolució com a rebuda;
+- completar el lliurament abans de la recollida retorna **409** amb
+  `{"detail": "Primer has de completar la recollida d'aquesta devolució a casa de l'usuari."}`;
+- completar qualsevol parada d'una devolució cancel·lada retorna **409** amb
+  `{"detail": "La devolució no permet completar aquesta parada."}`.
+
+La resposta porta `devolucio` amb l'`id` de la devolució i `comanda` a `null`.
+
+Marcar-les com a fallides
+(`POST /api/prestecs/repartidor/parades/<id>/fallida/`):
+
+- si falla la recollida, la devolució continua `programada`: les altres parades
+  pendents es cancel·len i es busca un altre forat, com amb les comandes;
+- si falla el lliurament, el repartidor ja té els llibres i la devolució continua
+  `recollida`: la biblioteca la rebrà quan li arribin.
+
+Si l'usuari cancel·la la devolució abans de la recollida, les seves parades
+pendents passen a `cancellada` i deixen de sortir a la ruta.
 
 # Bloc 2 — Parades de la ruta (US13)
 

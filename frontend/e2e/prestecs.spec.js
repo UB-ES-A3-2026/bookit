@@ -145,7 +145,9 @@ test.describe("els meus préstecs (US19)", () => {
     await expect(page.getByRole("list", { name: "Llibres en préstec" })).toHaveCount(0);
   });
 
-  test("CP-US19-05 · mostra el control de devolució desactivat", async ({ page }) => {
+  // Fins a la US9 el control sortia desactivat (decisió D2). Ara obre el formulari
+  // per programar la devolució; el flux complet el proven els E2E de la US9.
+  test("CP-US19-05 · el control de devolució obre el formulari", async ({ page }) => {
     await entrarComUsuari(page);
     await simularPrestecs(page, [
       prestec({ id: 1, titol: "Solitud", autor: "Víctor Català", biblioteca: "Biblioteca Gràcia", inici: "2026-11-18", limit: "2026-12-18", superat: false }),
@@ -153,9 +155,10 @@ test.describe("els meus préstecs (US19)", () => {
 
     await obrirPrestecs(page);
 
-    await expect(
-      page.getByRole("button", { name: "Programar la devolució", exact: true }),
-    ).toBeDisabled();
+    const boto = page.getByRole("button", { name: "Programar la devolució", exact: true });
+    await expect(boto).toBeEnabled();
+    await boto.click();
+    await expect(page.getByRole("form", { name: "Programar la devolució de Solitud" })).toBeVisible();
   });
 
   test("rediregeix un usuari sense rol a l'inici", async ({ page }) => {

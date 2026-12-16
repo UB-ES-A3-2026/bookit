@@ -21,6 +21,9 @@ const props = defineProps({
   tipus: { type: Object, required: true },
   // Nom accessible del mapa; canvia quan es mostra la ruta de demà (US25).
   etiqueta: { type: String, default: "Mapa amb les parades de la ruta d'avui" },
+  // Opcional: nom de cada parada quan no n'hi ha prou amb el tipus (p. ex. les
+  // devolucions de la US9, "Recollida a casa").
+  nomDe: { type: Function, default: null },
 });
 
 const contenidor = ref(null);
@@ -62,6 +65,9 @@ const avis = computed(() => {
 });
 
 function nomTipus(parada) {
+  if (props.nomDe) {
+    return props.nomDe(parada);
+  }
   return props.tipus[parada.tipus] ?? parada.tipus;
 }
 

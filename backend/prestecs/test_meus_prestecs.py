@@ -88,6 +88,7 @@ def test_mostra_el_llibre_la_biblioteca_i_la_data_limit(client, lector, bibliote
             "data_inici": "2026-11-18",
             "data_limit": "2026-12-18",
             "termini_superat": prestec.termini_superat(),
+            "devolucio": None,
         }
     ]
 

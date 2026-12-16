@@ -206,7 +206,7 @@ test.describe("ruta de demà del repartidor (US25)", () => {
     await expect(page.locator(".marcador-parada")).toHaveCount(3);
     await expect(page.locator(".resum")).toHaveText("3 parades");
     await expect(page.getByRole("note")).toHaveText(
-      "La ruta de demà és només per consultar: podràs marcar les parades demà. L'ordre encara pot canviar si s'assignen o es cancel·len comandes.",
+      "La ruta de demà és només per consultar: podràs marcar les parades demà. L'ordre encara pot canviar si s'assignen o es cancel·len comandes o devolucions.",
     );
     await expect(
       page.getByRole("button", { name: /Marcar la parada .* com a (completada|fallida)/ }),
