@@ -3,7 +3,13 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import CapcaleraApp from "../components/CapcaleraApp.vue";
 import MapaParades from "../components/MapaParades.vue";
-import { completaParada, fallaParada, llistaRutaAvui } from "../services/ruta.js";
+import {
+  completaParada,
+  fallaParada,
+  llistaRutaAvui,
+  llistaRutaDema,
+  obteRecorregutRutaAvui,
+} from "../services/ruta.js";
 
 const TIPUS = { recollida: "Recollida", lliurament: "Lliurament" };
 const ESTATS_PARADA = {
@@ -26,11 +32,24 @@ const ESTATS_DEVOLUCIO = {
   recollida: "Recollida",
 };
 
+// Dies que es poden consultar (US25). La ruta de demà només es pot consultar.
+const DIES = {
+  avui: { boto: "Avui", nom: "d'avui", carrega: llistaRutaAvui, senseParades: "Avui no tens cap parada." },
+  dema: { boto: "Demà", nom: "de demà", carrega: llistaRutaDema, senseParades: "Demà no tens cap parada." },
+};
+
 const router = useRouter();
+
+const dia = ref("avui");
+const esAvui = computed(() => dia.value === "avui");
+const nomDia = computed(() => DIES[dia.value].nom);
 
 const parades = ref([]);
 const carregant = ref(true);
 const error = ref("");
+// Recorregut pels carrers (US23): `undefined` mentre es carrega i `null` si
+// no n'hi ha. Si falla, el mapa mostra les parades amb un avís.
+const recorregut = ref(undefined);
 
 // Estat de les accions sobre les parades (US13-T5).
 const enviant = ref(null);
@@ -58,14 +77,31 @@ function esDevolucio(parada) {
 // En una comanda la recollida es fa a la biblioteca i el lliurament a casa de
 // l'usuari; en una devolució és al revés. Per això el lloc surt de l'adreça: si
 // porta la biblioteca, és la biblioteca, i si no, l'adreça de l'usuari.
+function esABiblioteca(parada) {
+  return esDevolucio(parada) ? parada.tipus === "lliurament" : parada.tipus === "recollida";
+}
+
 function llocParada(parada) {
-  const esBiblioteca = esDevolucio(parada)
-    ? parada.tipus === "lliurament"
-    : parada.tipus === "recollida";
-  if (esBiblioteca) {
+  if (esABiblioteca(parada)) {
     return parada.adreca?.biblioteca?.nom ?? "Biblioteca no disponible";
   }
   return parada.adreca?.text || "Adreça no disponible";
+}
+
+// Una coordenada vàlida és un número finit; l'API la pot enviar com a número
+// o com a text, i `null` quan no se'n té.
+function esCoordenada(valor) {
+  return valor !== null && valor !== undefined && valor !== "" && Number.isFinite(Number(valor));
+}
+
+// Una parada a la biblioteca es situa al mapa al punt de la biblioteca (US28):
+// la recollida d'una comanda o el lliurament d'una devolució (US9). Si la
+// biblioteca no té coordenades, la parada no hi surt i a la llista s'avisa.
+function recollidaSenseUbicacio(parada) {
+  return (
+    esABiblioteca(parada) &&
+    !(esCoordenada(parada.adreca?.latitud) && esCoordenada(parada.adreca?.longitud))
+  );
 }
 
 function textOrigen(parada) {
@@ -146,6 +182,30 @@ async function recarregaRuta() {
     parades.value = await llistaRutaAvui();
   } catch {
     // Es manté la llista actual; el missatge de l'acció ja s'ha mostrat.
+    return;
+  }
+  await carregaRecorregut();
+}
+
+// Un error del recorregut no impedeix fer servir la ruta. Si mentrestant s'ha
+// demanat un recorregut més nou, la resposta antiga es descarta.
+let peticioRecorregut = 0;
+
+async function carregaRecorregut() {
+  const peticio = ++peticioRecorregut;
+  if (parades.value.length === 0) {
+    recorregut.value = null;
+    return;
+  }
+  recorregut.value = undefined;
+  let resultat;
+  try {
+    resultat = (await obteRecorregutRutaAvui()) ?? null;
+  } catch {
+    resultat = null;
+  }
+  if (peticio === peticioRecorregut) {
+    recorregut.value = resultat;
   }
 }
 
@@ -221,13 +281,25 @@ async function confirmaFallida(parada) {
   }
 }
 
+// Si es canvia de dia abans que arribi la resposta, la resposta antiga es
+// descarta perquè no es barregin les parades de dos dies.
+let peticioRuta = 0;
+
 async function carregaRuta() {
+  const peticio = ++peticioRuta;
+  const diaPeticio = dia.value;
   carregant.value = true;
   error.value = "";
 
   try {
-    parades.value = await llistaRutaAvui();
+    const resultat = await DIES[diaPeticio].carrega();
+    if (peticio === peticioRuta) {
+      parades.value = resultat;
+    }
   } catch (errorPeticio) {
+    if (peticio !== peticioRuta) {
+      return;
+    }
     const estat = errorPeticio.response?.status;
     // Només els repartidors validats tenen ruta.
     if (estat === 403) {
@@ -236,11 +308,33 @@ async function carregaRuta() {
     }
     error.value =
       estat === 409
-        ? "La teva ruta d'avui té dades inconsistents. Avisa l'equip de bookit."
+        ? `La teva ruta ${DIES[diaPeticio].nom} té dades inconsistents. Avisa l'equip de bookit.`
         : "No s'ha pogut carregar la teva ruta. Torna-ho a provar més tard.";
   } finally {
-    carregant.value = false;
+    if (peticio === peticioRuta) {
+      carregant.value = false;
+    }
   }
+  if (!error.value && diaPeticio === "avui") {
+    await carregaRecorregut();
+  } else if (diaPeticio !== "avui") {
+    recorregut.value = undefined;
+  }
+}
+
+function canviaDia(nouDia) {
+  if (nouDia === dia.value) {
+    return;
+  }
+  dia.value = nouDia;
+  peticioRecorregut += 1;
+  recorregut.value = undefined;
+  // Els missatges i els formularis de les accions són de la ruta d'avui.
+  tancaFallida();
+  missatge.value = "";
+  errorsParada.value = {};
+  parades.value = [];
+  carregaRuta();
 }
 
 onMounted(carregaRuta);
@@ -252,12 +346,26 @@ onMounted(carregaRuta);
 
     <section class="ruta-content">
       <p class="eyebrow">Espai de repartidor</p>
-      <h1>La meva ruta d'avui</h1>
+      <h1>La meva ruta {{ nomDia }}</h1>
       <p class="description">
         Les parades del dia en l'ordre en què les has de fer. Cada comanda es
         recull a la biblioteca abans de lliurar-la, i cada devolució es recull a
         casa de l'usuari abans de portar-la a la biblioteca.
       </p>
+
+      <div class="selector-dia" role="group" aria-label="Dia de la ruta">
+        <button
+          v-for="(opcio, clau) in DIES"
+          :key="clau"
+          type="button"
+          class="opcio-dia"
+          :class="{ 'opcio-dia-activa': dia === clau }"
+          :aria-pressed="dia === clau ? 'true' : 'false'"
+          @click="canviaDia(clau)"
+        >
+          {{ opcio.boto }}
+        </button>
+      </div>
 
       <p v-if="carregant" class="estat" role="status">Carregant la ruta...</p>
 
@@ -269,21 +377,29 @@ onMounted(carregaRuta);
       </div>
 
       <p v-else-if="parades.length === 0" class="estat">
-        Avui no tens cap parada.
+        {{ DIES[dia].senseParades }}
       </p>
 
       <template v-else>
+        <p v-if="!esAvui" class="nota-dema" role="note">
+          La ruta de demà és només per consultar: podràs marcar les parades
+          demà. L'ordre encara pot canviar si s'assignen o es cancel·len
+          comandes o devolucions.
+        </p>
+
         <MapaParades
           :parades="paradesEnOrdre"
           :lloc-de="llocParada"
           :tipus="TIPUS"
+          :etiqueta="`Mapa amb les parades de la ruta ${nomDia}`"
+          :recorregut="recorregut"
           :nom-de="textTipus"
         />
 
         <p class="resum">{{ textParades(parades.length) }}</p>
         <p v-if="missatge" class="missatge-exit" role="status">{{ missatge }}</p>
 
-        <ol class="llista-parades" aria-label="Parades de la ruta d'avui">
+        <ol class="llista-parades" :aria-label="`Parades de la ruta ${nomDia}`">
           <li
             v-for="parada in paradesEnOrdre"
             :key="parada.id"
@@ -302,6 +418,13 @@ onMounted(carregaRuta);
               </div>
 
               <p class="lloc">{{ llocParada(parada) }}</p>
+              <p
+                v-if="recollidaSenseUbicacio(parada)"
+                class="avis-sense-ubicacio"
+                role="note"
+              >
+                Aquesta biblioteca no surt al mapa perquè no en tenim la ubicació.
+              </p>
 
               <ul class="llibres" :aria-label="`Llibres de la parada ${parada.ordre}`">
                 <li v-for="llibre in parada.llibres" :key="llibre.id">
@@ -311,14 +434,14 @@ onMounted(carregaRuta);
               </ul>
 
               <p
-                v-if="estaPendent(parada) && esperaRecollida(parada)"
+                v-if="esAvui && estaPendent(parada) && esperaRecollida(parada)"
                 :id="`espera-recollida-${parada.id}`"
                 class="avis-recollida"
               >
                 {{ textEsperaRecollida(parada) }}
               </p>
 
-              <div v-if="estaPendent(parada)" class="accions-parada">
+              <div v-if="esAvui && estaPendent(parada)" class="accions-parada">
                 <div v-if="paradaFallant !== parada.id" class="botons-parada">
                   <button
                     type="button"
@@ -383,7 +506,7 @@ onMounted(carregaRuta);
               </div>
 
               <p
-                v-else
+                v-else-if="!estaPendent(parada)"
                 class="estat-parada"
                 :class="`estat-parada-${parada.estat_parada}`"
               >
@@ -438,6 +561,50 @@ h1 {
   margin: 0.75rem 0 2rem;
   color: #4d4541;
   line-height: 1.6;
+}
+
+.selector-dia {
+  display: inline-flex;
+  margin: 0 0 1.5rem;
+  padding: 0.25rem;
+  border: 1px solid #dfd1bd;
+  border-radius: 999px;
+  background: #fffdf8;
+}
+
+.opcio-dia {
+  min-width: 5.5rem;
+  padding: 0.5rem 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  color: #4d4541;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.opcio-dia:hover,
+.opcio-dia:focus-visible {
+  color: #241914;
+  background: #f5ecdc;
+}
+
+.opcio-dia-activa,
+.opcio-dia-activa:hover,
+.opcio-dia-activa:focus-visible {
+  color: #fff;
+  background: #980000;
+}
+
+.nota-dema {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #d7c7ae;
+  border-radius: 0.55rem;
+  color: #4d4541;
+  background: #fffdf8;
+  font-size: 0.95rem;
 }
 
 .estat {
@@ -556,6 +723,16 @@ h1 {
   margin: 0.5rem 0 0.75rem;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.avis-sense-ubicacio {
+  margin: -0.25rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e6d3a8;
+  border-radius: 0.55rem;
+  color: #5c4a1f;
+  background: #fbf3df;
+  font-size: 0.9rem;
 }
 
 .llibres {

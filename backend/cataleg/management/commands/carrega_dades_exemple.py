@@ -2,7 +2,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from cataleg.models import ExemplarBiblioteca, Llibre, Valoracio
-from usuaris.models import Usuari
+from usuaris.models import Biblioteca, Usuari
 
 
 class Command(BaseCommand):
@@ -14,12 +14,20 @@ class Command(BaseCommand):
             "name": "Biblioteca Central",
             "address": "Plaça de la Vila, 1, Girona",
             "library_card_number": "BIB-EXEMPLE-001",
+            "carrer": "Plaça de la Vila, Girona",
+            "numero_porta": "1",
+            "latitud": "41.984200",
+            "longitud": "2.823900",
         },
         {
             "email": "biblioteca-nord@exemple.cat",
             "name": "Biblioteca del Nord",
             "address": "Carrer de la Marina, 12, Girona",
             "library_card_number": "BIB-EXEMPLE-002",
+            "carrer": "Carrer de la Marina, Girona",
+            "numero_porta": "12",
+            "latitud": "41.993500",
+            "longitud": "2.818000",
         },
     ]
 
@@ -83,10 +91,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         biblioteques = {
-            dades["library_card_number"]: self._crea_usuari(
-                dades,
-                Usuari.Role.BIBLIOTECA,
-            )
+            dades["library_card_number"]: self._crea_biblioteca(dades)
             for dades in self.biblioteques
         }
         usuaris = {
@@ -123,6 +128,29 @@ class Command(BaseCommand):
                 f"{len(self.valoracions)} valoracions."
             )
         )
+
+    @classmethod
+    def _crea_biblioteca(cls, dades):
+        """Crea l'usuari i el perfil de la biblioteca, amb l'adreça i les coordenades.
+
+        Les coordenades són fixes perquè carregar les dades d'exemple no depengui
+        del geocodificador.
+        """
+        perfil = {
+            camp: dades[camp] for camp in ("carrer", "numero_porta", "latitud", "longitud")
+        }
+        dades_usuari = {camp: valor for camp, valor in dades.items() if camp not in perfil}
+        usuari = cls._crea_usuari(dades_usuari, Usuari.Role.BIBLIOTECA)
+        Biblioteca.objects.update_or_create(
+            usuari=usuari,
+            defaults={"nom": dades["name"], **perfil},
+        )
+        # En crear el perfil el compte queda pendent de verificar; el de les dades
+        # d'exemple ha de poder iniciar sessió.
+        if not usuari.is_active:
+            usuari.is_active = True
+            usuari.save(update_fields=["is_active"])
+        return usuari
 
     @staticmethod
     def _crea_usuari(dades, role):

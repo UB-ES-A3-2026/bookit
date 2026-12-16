@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from usuaris.geocodificacio import geocodifica_text
 from usuaris.validacions import (
     valida_codi_postal_zona,
     valida_dni_nie,
@@ -111,6 +112,24 @@ class Biblioteca(models.Model):
 
     def __str__(self):
         return self.nom
+
+    def text_adreca(self):
+        """Adreça de la biblioteca tal com es busca al geocodificador."""
+        if not self.carrer.strip():
+            return ""
+        return f"{self.carrer} {self.numero_porta}".strip() + ", Catalunya, Espanya"
+
+    def calcula_coordenades(self):
+        """Calcula la latitud i la longitud a partir de l'adreça (US28) i les desa.
+
+        Si l'adreça és buida o no es troba, deixa les coordenades buides: unes
+        coordenades antigues apuntarien a una adreça que ja no és la de la
+        biblioteca. Retorna True si s'han pogut calcular.
+        """
+        coordenades = geocodifica_text(self.text_adreca())
+        self.latitud, self.longitud = coordenades if coordenades else (None, None)
+        self.save(update_fields=["latitud", "longitud"])
+        return coordenades is not None
 
     def save(self, *args, **kwargs):
         if self._state.adding:

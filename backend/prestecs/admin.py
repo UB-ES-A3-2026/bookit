@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from prestecs.models import CanviEstat, Comanda, Devolucio, LiniaComanda, Notificacio, Prestec
+from prestecs.models import (
+    CanviEstat,
+    Comanda,
+    Devolucio,
+    LiniaComanda,
+    Notificacio,
+    Pagament,
+    Prestec,
+)
 
 
 class LiniaComandaInline(admin.TabularInline):
@@ -62,6 +70,22 @@ class DevolucioAdmin(admin.ModelAdmin):
     list_filter = ("estat", "tipus", "biblioteca")
     search_fields = ("usuari__name", "usuari__email")
     readonly_fields = ("usuari", "biblioteca", "prestecs", "tipus", "estat", "adreca_recollida", "creada")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Pagament)
+class PagamentAdmin(admin.ModelAdmin):
+    """Pagaments de l'enviament (US29). Només es consulten: els canvia Stripe."""
+
+    list_display = ("id", "usuari", "biblioteca", "cost_enviament", "estat", "comanda", "creat")
+    list_filter = ("estat",)
+    search_fields = ("usuari__name", "usuari__email", "sessio_stripe", "pagament_stripe")
+    readonly_fields = [camp.name for camp in Pagament._meta.fields] + ["llibres"]
 
     def has_add_permission(self, request):
         return False

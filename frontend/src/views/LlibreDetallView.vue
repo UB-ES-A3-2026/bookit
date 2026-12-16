@@ -6,8 +6,14 @@ import {
   apuntaLlistaEspera,
   llistaBibliotequesAmbEstoc,
 } from "../services/biblioteques.js";
+import {
+  obtenirFitxaLlibre,
+  treuValoracio,
+  valoraLlibre,
+} from "../services/valoracions.js";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
+import { textEstrelles, textValoracions } from "../utils/valoracions.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -19,9 +25,14 @@ function valorQuery(valor, perDefecte = "") {
 }
 
 const llibreId = computed(() => Number(route.params.id));
-const titol = computed(() => valorQuery(route.query.titol, "Detall del llibre"));
-const autor = computed(() => valorQuery(route.query.autor));
-const portada = computed(() => valorQuery(route.query.portada));
+// La fitxa de l'API (US32-T2) també té el títol, l'autor i la portada: es fan
+// servir si la pàgina s'obre sense venir de la cerca.
+const fitxa = ref(null);
+const titol = computed(
+  () => valorQuery(route.query.titol) || fitxa.value?.titol || "Detall del llibre",
+);
+const autor = computed(() => valorQuery(route.query.autor) || fitxa.value?.autor || "");
+const portada = computed(() => valorQuery(route.query.portada) || fitxa.value?.portada || "");
 const cercaAnterior = computed(() => valorQuery(route.query.cerca));
 const paginaAnterior = computed(() => valorQuery(route.query.pagina));
 const rutaResultats = computed(() => ({
@@ -160,7 +171,120 @@ async function apuntaEspera() {
   }
 }
 
-watch(llibreId, carregaDisponibilitat, { immediate: true });
+const errorFitxa = ref(false);
+const desantValoracio = ref(false);
+const missatgeValoracio = ref("");
+const errorValoracio = ref("");
+let peticioFitxa = 0;
+
+const potValorar = computed(() => fitxa.value?.pot_valorar === true);
+const laMevaValoracio = computed(() => fitxa.value?.la_meva_valoracio ?? null);
+// Un lector que encara no el pot valorar veu per què.
+const mostraAvisValoracio = computed(
+  () => fitxa.value !== null && !potValorar.value && sessio.autenticat && sessio.rol === "usuari",
+);
+
+async function carregaFitxa({ netejar = true } = {}) {
+  const numeroPeticio = ++peticioFitxa;
+  const id = llibreId.value;
+  if (netejar) {
+    fitxa.value = null;
+  }
+  errorFitxa.value = false;
+
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return;
+  }
+
+  try {
+    const dades = await obtenirFitxaLlibre(id);
+    if (numeroPeticio === peticioFitxa) {
+      fitxa.value = dades;
+    }
+  } catch {
+    if (numeroPeticio === peticioFitxa) {
+      errorFitxa.value = true;
+    }
+  }
+}
+
+function missatgeDError(errorPeticio, perDefecte) {
+  const dades = errorPeticio.response?.data;
+  return dades?.detail ?? dades?.puntuacio?.[0] ?? perDefecte;
+}
+
+async function valora(puntuacio) {
+  if (desantValoracio.value) {
+    return;
+  }
+  const id = llibreId.value;
+  desantValoracio.value = true;
+  missatgeValoracio.value = "";
+  errorValoracio.value = "";
+
+  try {
+    const resposta = await valoraLlibre(id, puntuacio);
+    if (id !== llibreId.value) {
+      return;
+    }
+    missatgeValoracio.value =
+      resposta.status === 201
+        ? `Has valorat el llibre amb ${textEstrelles(puntuacio)}.`
+        : `Has canviat la teva valoració a ${textEstrelles(puntuacio)}.`;
+    await carregaFitxa({ netejar: false });
+  } catch (errorPeticio) {
+    if (id === llibreId.value) {
+      errorValoracio.value = missatgeDError(
+        errorPeticio,
+        "No s'ha pogut desar la valoració. Torna-ho a provar.",
+      );
+    }
+  } finally {
+    if (id === llibreId.value) {
+      desantValoracio.value = false;
+    }
+  }
+}
+
+async function treu() {
+  if (desantValoracio.value) {
+    return;
+  }
+  const id = llibreId.value;
+  desantValoracio.value = true;
+  missatgeValoracio.value = "";
+  errorValoracio.value = "";
+
+  try {
+    await treuValoracio(id);
+    if (id !== llibreId.value) {
+      return;
+    }
+    missatgeValoracio.value = "Has tret la teva valoració.";
+    await carregaFitxa({ netejar: false });
+  } catch (errorPeticio) {
+    if (id === llibreId.value) {
+      errorValoracio.value = missatgeDError(
+        errorPeticio,
+        "No s'ha pogut treure la valoració. Torna-ho a provar.",
+      );
+    }
+  } finally {
+    if (id === llibreId.value) {
+      desantValoracio.value = false;
+    }
+  }
+}
+
+function canviaDeLlibre() {
+  missatgeValoracio.value = "";
+  errorValoracio.value = "";
+  desantValoracio.value = false;
+  carregaFitxa();
+  carregaDisponibilitat();
+}
+
+watch(llibreId, canviaDeLlibre, { immediate: true });
 </script>
 
 <template>
@@ -199,6 +323,60 @@ watch(llibreId, carregaDisponibilitat, { immediate: true });
             Consulta quines biblioteques tenen aquest llibre disponible.
           </p>
         </div>
+      </section>
+
+      <section class="rating-section" aria-labelledby="rating-title">
+        <h2 id="rating-title">Valoracions</h2>
+        <p v-if="errorFitxa" class="rating-note">
+          No s'han pogut carregar les valoracions.
+        </p>
+        <template v-else-if="fitxa">
+          <p class="rating-average">{{ textValoracions(fitxa) }}</p>
+
+          <div v-if="potValorar" class="rating-form">
+            <p class="rating-note">
+              {{
+                laMevaValoracio
+                  ? `La teva valoració: ${textEstrelles(laMevaValoracio)}.`
+                  : "Ja l'has llegit. Quantes estrelles li poses?"
+              }}
+            </p>
+            <div class="stars" role="group" aria-label="La teva valoració">
+              <button
+                v-for="estrella in 5"
+                :key="estrella"
+                type="button"
+                class="star"
+                :class="{ 'star--on': laMevaValoracio && estrella <= laMevaValoracio }"
+                :aria-label="`Valorar amb ${textEstrelles(estrella)}`"
+                :aria-pressed="laMevaValoracio === estrella"
+                :disabled="desantValoracio"
+                @click="valora(estrella)"
+              >
+                <span aria-hidden="true">★</span>
+              </button>
+            </div>
+            <button
+              v-if="laMevaValoracio"
+              type="button"
+              class="secondary-button"
+              :disabled="desantValoracio"
+              @click="treu"
+            >
+              Treure la meva valoració
+            </button>
+          </div>
+          <p v-else-if="mostraAvisValoracio" class="rating-note">
+            Podràs valorar aquest llibre quan l'hagis tornat.
+          </p>
+
+          <p v-if="missatgeValoracio" class="waitlist-success" role="status">
+            {{ missatgeValoracio }}
+          </p>
+          <p v-if="errorValoracio" class="waitlist-error" role="alert">
+            {{ errorValoracio }}
+          </p>
+        </template>
       </section>
 
       <section class="availability-section" aria-labelledby="availability-title">
@@ -701,6 +879,70 @@ h1 {
 
 .waitlist-error {
   background: #fbeaea;
+}
+
+.rating-section {
+  margin-top: 1.25rem;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid #dfd1bd;
+  border-radius: 0.85rem;
+  background: #fffdf8;
+}
+
+.rating-section h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+}
+
+.rating-average {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rating-note {
+  margin: 0.6rem 0 0;
+  color: #5f544b;
+  font-size: 0.88rem;
+}
+
+.rating-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+.rating-form .rating-note {
+  flex-basis: 100%;
+}
+
+.stars {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.star {
+  padding: 0.1rem 0.15rem;
+  border: 0;
+  background: none;
+  color: #cbbda9;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.star--on {
+  color: #c98a00;
+}
+
+.star:hover:not(:disabled),
+.star:focus-visible {
+  color: #870000;
+}
+
+.star:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 @media (max-width: 600px) {

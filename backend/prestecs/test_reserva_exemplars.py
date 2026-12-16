@@ -103,8 +103,9 @@ def test_l_endpoint_reserva_els_exemplars(lector, biblioteca):
     client = APIClient()
     client.force_authenticate(lector)
 
-    primera = client.post(URL, {"biblioteca": biblioteca.pk, "llibres": [llibre.pk]}, format="json")
-    segona = client.post(URL, {"biblioteca": biblioteca.pk, "llibres": [llibre.pk]}, format="json")
+    dades = {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "recollida"}
+    primera = client.post(URL, dades, format="json")
+    segona = client.post(URL, dades, format="json")
 
     assert primera.status_code == 201
     assert segona.status_code == 400

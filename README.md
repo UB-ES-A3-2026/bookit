@@ -80,6 +80,9 @@ docker compose ps                  # els tres serveis han de sortir "healthy"
 - Per carregar el catàleg de demostració (biblioteques, llibres, exemplars i valoracions), executeu:
   `docker compose exec backend python manage.py carrega_dades_exemple`.
   L'ordre és idempotent i es pot repetir sense duplicar dades.
+- Les biblioteques que tenen adreça però no coordenades (per exemple, les creades abans de la US28) es
+  poden geocodificar amb `docker compose exec backend python manage.py geocodifica_biblioteques`.
+  Amb `--totes` es recalculen també les que ja en tenen.
 
 ## Tests del frontend
 
@@ -433,10 +436,16 @@ Variables del Render Web Service del backend. `<backend>` i `<frontend>` són el
 | `POSTGRES_HOST` | Host directe de Neon, sense `-pooler` |
 | `EMAIL_HOST`, `EMAIL_PORT` | Servidor SMTP. Amb Brevo: `smtp-relay.brevo.com` i `2525` (el 2525 per si el pla gratuït de Render bloqueja els ports SMTP habituals) |
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Login i clau SMTP del proveïdor de correu |
+| `OPENROUTESERVICE_API_KEY` | Clau privada del compte d'OpenRouteService (US23); només al backend, mai al frontend |
 | `EMAIL_USE_TLS` | `True` |
 | `DEFAULT_FROM_EMAIL` | Remitent verificat al proveïdor, p. ex. `bookit <adreça@exemple.cat>` |
+| `STRIPE_SECRET_KEY` | Clau secreta del sandbox de Stripe (`sk_test_...`), només al backend |
+| `STRIPE_WEBHOOK_SECRET` | Secret de signatura del webhook de prova (`whsec_...`), només al backend |
 
 Amb `DJANGO_DEBUG=False`, les cookies segures, la redirecció a HTTPS, HSTS i `POSTGRES_SSLMODE=require` s'activen sols. Si s'afegeix un domini propi, cal afegir-lo a les variables de domini.
+La clau d'OpenRouteService s'ha de crear al compte HeiGIT i afegir manualment com a secret del Render Web Service del backend; no s'ha de desar al repositori ni exposar-la al codi Vue.
+
+Per a US29, creeu o seleccioneu el sandbox de Stripe, copieu-ne la clau `sk_test_...` i afegiu-la al `.env` local i a les variables del Render Web Service del backend. Tot el flux d'US29 s'ha de mantenir en mode de prova: els pagaments són simulats, no mouen diners i no generen comissions de processament. Al sandbox de Stripe, creeu un endpoint de webhook a `https://<backend>/api/prestecs/pagaments/webhook/` amb els esdeveniments `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` i `checkout.session.expired`, i afegiu el seu secret `whsec_...` a Render. En local, `stripe listen --forward-to localhost:8000/api/prestecs/pagaments/webhook/` dona un secret de prova per al `.env`. No configureu claus `sk_live_...` ni `pk_live_...`, ni deseu claus reals al repositori.
 
 ### Pendent
 
