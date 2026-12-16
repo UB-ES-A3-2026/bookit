@@ -10,6 +10,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from usuaris.views import (
     CanviContrasenyaView,
+    EsborrarCompteView,
     RegistreBibliotecaView,
     RegistreRepartidorView,
     RegistreView,
@@ -41,5 +42,6 @@ urlpatterns = [
     path("login/", TokenObtainPairView.as_view(), name="login"),
     path("refresh/", TokenRefreshView.as_view(), name="refresh"),
     path("me/", UsuariActualView.as_view(), name="me"),
+    path("me/esborrar/", EsborrarCompteView.as_view(), name="esborrar-compte"),
     path("contrasenya/", CanviContrasenyaView.as_view(), name="canvi-contrasenya"),
 ]
