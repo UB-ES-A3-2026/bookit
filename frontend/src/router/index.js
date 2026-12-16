@@ -9,6 +9,7 @@ import ComandaView from "../views/ComandaView.vue";
 import HomeView from "../views/HomeView.vue";
 import LlibreDetallView from "../views/LlibreDetallView.vue";
 import MevesComandesView from "../views/MevesComandesView.vue";
+import PerfilView from "../views/PerfilView.vue";
 import LoginView from "../views/LoginView.vue";
 import PrestecsView from "../views/PrestecsView.vue";
 import RegisterConfirmationView from "../views/RegisterConfirmationView.vue";
@@ -214,6 +215,13 @@ const router = createRouter({
       component: PrestecsView,
       meta: { titol: "Els meus préstecs" },
       beforeEnter: nomesUsuaris,
+    },
+    {
+      path: "/perfil",
+      name: "perfil",
+      component: PerfilView,
+      meta: { titol: "El meu perfil" },
+      beforeEnter: requereixSessio,
     },
   ],
 });
