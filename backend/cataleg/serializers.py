@@ -37,6 +37,20 @@ class LlibreCercaSerializer(serializers.ModelSerializer):
         ]
 
 
+class LlibreDetallSerializer(LlibreCercaSerializer):
+    """Fitxa d'un llibre (US32-T2): les dades de la cerca i la valoració de qui la mira.
+
+    `la_meva_valoracio` és la puntuació de l'usuari autenticat o `null`, i
+    `pot_valorar` diu si és un lector que ha tornat el llibre.
+    """
+
+    la_meva_valoracio = serializers.IntegerField(read_only=True, allow_null=True)
+    pot_valorar = serializers.BooleanField(read_only=True)
+
+    class Meta(LlibreCercaSerializer.Meta):
+        fields = [*LlibreCercaSerializer.Meta.fields, "la_meva_valoracio", "pot_valorar"]
+
+
 CAMPS_OBLIGATORIS = "Omple tots els camps obligatoris per continuar"
 LLIBRE_JA_AL_CATALEG = "Aquest llibre ja és al teu catàleg, actualitza'n els exemplars"
 ERRORS_OBLIGATORI = {
