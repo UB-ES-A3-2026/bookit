@@ -9,6 +9,7 @@ const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
 }));
 
 vi.mock("../services/ruta.js", () => servei);
@@ -653,4 +654,3 @@ describe("parades de devolucions", () => {
     expect(servei.completaParada).toHaveBeenCalledWith(30);
   });
 });
-
