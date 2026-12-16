@@ -233,3 +233,29 @@ E2E. Qualsevol canvi d'aquest document passa per pull request.
     l'usuari del token i del llibre de la ruta.
 - **Tipus**: error.
 - **Automatització**: pytest-django.
+
+## Matriu de traçabilitat
+
+| Criteri d'acceptació | Casos que el cobreixen | Cobertura |
+|---|---|---|
+| CA1: valorar d'1 a 5 un llibre retornat, una vegada | CP-US32-01, CP-US32-02, CP-US32-06 | Cobert a l'API, la fitxa pendent de la T5 |
+| CA2: valorar, canviar i treure des de la fitxa | CP-US32-01 a CP-US32-04, CP-US32-09 | Cobert a l'API, la fitxa pendent de la T5 |
+| CA3: no es pot valorar sense haver-lo tornat | CP-US32-05 | Cobert a l'API, la fitxa pendent de la T5 |
+| CA4: mitjana i nombre al dia | CP-US32-07 | Cobert |
+| CA5: només usuaris lectors | CP-US32-08, CP-US32-09 | Cobert a l'API, la fitxa pendent de la T5 |
+
+Els casos de l'API els cobreixen `backend/cataleg/test_valoracions.py`
+(US32-T1) i `backend/cataleg/test_detall_llibre.py` (US32-T2).
+
+## Decisions i abast
+
+- Només es pot valorar un llibre que s'ha tornat, no un que encara es té en
+  préstec. N'hi ha prou amb haver-lo tornat una vegada.
+- La valoració només porta la puntuació, sense comentari, i les valoracions de
+  les dades d'exemple es mantenen. Totes dues coses estan pendents del Product
+  Owner (dubtes de la issue de la US32).
+- Treure una valoració que no existeix no és un error (`204`), com sortir de la
+  llista d'espera.
+- La comprovació de "llibre tornat" es fa abans de validar la puntuació: un
+  usuari que no el pot valorar rep el `403` encara que la puntuació sigui
+  invàlida.
