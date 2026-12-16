@@ -21,7 +21,7 @@ from rest_framework.status import (
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from usuaris.models import Adreca, FranjaDisponibilitat, Usuari
-from usuaris.permisos import EsRepartidorValidat
+from usuaris.permisos import EsRepartidorValidat, NomesUsuariModifica
 from usuaris.serializers import (
     AdrecaSerializer,
     CAMP_OBLIGATORI,
@@ -29,6 +29,7 @@ from usuaris.serializers import (
     FranjaSerializer,
     FrangesSerializer,
     RepartidorRegistreSerializer,
+    PerfilUsuariSerializer,
     UsuariActualSerializer,
     UsuariRegistreSerializer,
     enviar_correu_verificacio,
@@ -66,14 +67,22 @@ class RegistreView(generics.CreateAPIView):
         return Response(dades, status=HTTP_201_CREATED)
 
 
-class UsuariActualView(generics.RetrieveAPIView):
-    """Retorna les dades i el rol de l'usuari del token (US2). Contracte a `docs/api-auth.md`.
+class UsuariActualView(generics.RetrieveUpdateAPIView):
+    """Dades de l'usuari del token (US2) i edició del perfil (US31-T1).
 
-    Retorna 200 amb les dades de l'usuari o 401 si no hi ha un token vàlid.
+    `GET` retorna 200 amb les dades de l'usuari. `PATCH` canvia el nom, l'adreça o
+    el carnet d'un usuari lector i retorna 200 amb les dades noves; una biblioteca
+    o un repartidor reben 403. Sense un token vàlid, 401. `PUT` no s'admet: el
+    perfil s'edita camp a camp. Contracte a `docs/api-auth.md`.
     """
 
-    serializer_class = UsuariActualSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, NomesUsuariModifica]
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def get_serializer_class(self):
+        if self.request.method == "PATCH":
+            return PerfilUsuariSerializer
+        return UsuariActualSerializer
 
     def get_object(self):
         return self.request.user

@@ -291,10 +291,12 @@ class IniciSessioSerializer(TokenObtainPairSerializer):
 
 
 class UsuariActualSerializer(serializers.ModelSerializer):
-    """Dades de l'usuari autenticat: els mateixos camps per als tres rols.
+    """Dades de l'usuari autenticat.
 
-    No inclou `adreca` ni `num_carnet`: només tenen sentit per al rol `usuari` i
-    el carnet dels altres rols és intern (vegeu `docs/api-auth.md`).
+    Els tres rols reben `id`, `nom`, `correu` i `rol`. Només el rol `usuari` rep
+    també `adreca` i `num_carnet` (US31): el carnet dels altres rols és intern i la
+    seva adreça és la de la biblioteca o la que gestiona l'administrador (vegeu
+    `docs/api-auth.md`).
     """
 
     nom = serializers.CharField(source="name", read_only=True)
@@ -304,6 +306,67 @@ class UsuariActualSerializer(serializers.ModelSerializer):
     class Meta:
         model = Usuari
         fields = ("id", "nom", "correu", "rol")
+
+    def to_representation(self, instance):
+        dades = super().to_representation(instance)
+        if instance.role == Usuari.Role.USUARI:
+            dades["adreca"] = instance.address
+            dades["num_carnet"] = instance.library_card_number
+        return dades
+
+
+class PerfilUsuariSerializer(serializers.ModelSerializer):
+    """Edició del perfil d'un usuari lector (US31-T1). Contracte a `docs/api-auth.md`.
+
+    Només es poden canviar el nom, l'adreça i el carnet, amb les mateixes regles i
+    els mateixos missatges que al registre. El correu, el rol i l'estat del compte
+    no es poden canviar: si arriben a la petició, s'ignoren. El carnet ha de
+    continuar sent únic, sense comptar el del mateix usuari.
+    """
+
+    nom = serializers.CharField(
+        source="name",
+        max_length=150,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    adreca = serializers.CharField(
+        source="address",
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    num_carnet = serializers.CharField(
+        source="library_card_number",
+        trim_whitespace=False,
+        validators=[
+            RegexValidator(
+                regex=r"\A[0-9]{10}\Z",
+                message="El format d'aquest carnet no és vàlid",
+            ),
+        ],
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    class Meta:
+        model = Usuari
+        fields = ("nom", "adreca", "num_carnet")
+
+    def validate_num_carnet(self, value):
+        altres = Usuari.objects.exclude(pk=self.instance.pk)
+        if altres.filter(library_card_number=value).exists():
+            raise serializers.ValidationError(CARNET_JA_REGISTRAT)
+        return value
+
+    def update(self, instance, validated_data):
+        try:
+            with transaction.atomic():
+                return super().update(instance, validated_data)
+        except IntegrityError as error:
+            # Dos usuaris poden demanar el mateix carnet alhora i passar tots dos la
+            # comprovació: la base de dades rebutja el segon. Rep el mateix missatge
+            # que si hagués arribat després, en lloc d'un error 500.
+            raise serializers.ValidationError({"num_carnet": [CARNET_JA_REGISTRAT]}) from error
+
+    def to_representation(self, instance):
+        return UsuariActualSerializer(instance).data
 
 
 class RenovacioTokenSerializer(TokenRefreshSerializer):
