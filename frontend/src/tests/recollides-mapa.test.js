@@ -9,6 +9,8 @@ import RutaView from "../views/RutaView.vue";
 // biblioteca no té coordenades, la parada surt a la llista amb un avís.
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
+  llistaRutaDema: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
 }));
@@ -177,5 +179,58 @@ describe("recollides sense coordenades", () => {
 
     expect(parades()[0].find(".boto-completada").exists()).toBe(true);
     expect(parades()[0].find(".boto-fallida").exists()).toBe(true);
+  });
+});
+
+// En una devolució (US9) les parades van al revés que en una comanda: es recull a
+// casa de l'usuari i es lliura a la biblioteca. L'avís és per a la parada que es
+// fa a la biblioteca.
+function paradaDevolucio(id, ordre, tipus, adreca) {
+  return {
+    id,
+    ordre,
+    tipus,
+    comanda: null,
+    devolucio: 7,
+    estat: "recollida",
+    estat_parada: "pendent",
+    motiu: "",
+    llibres: [],
+    adreca,
+  };
+}
+
+describe("parades de devolució sense coordenades", () => {
+  it("avisa al lliurament a una biblioteca sense ubicació", async () => {
+    await renderitza([
+      paradaDevolucio(30, 1, "recollida", {
+        biblioteca: null,
+        text: "C/ Major 1",
+        latitud: 41.4,
+        longitud: 2.15,
+      }),
+      paradaDevolucio(31, 2, "lliurament", {
+        biblioteca: { id: 3, nom: "Biblioteca Montbau" },
+        text: null,
+        latitud: null,
+        longitud: null,
+      }),
+    ]);
+
+    expect(avisos()).toHaveLength(1);
+    expect(parades()[1].find(".avis-sense-ubicacio").text()).toBe(AVIS);
+  });
+
+  it("no avisa a la recollida a casa sense coordenades", async () => {
+    await renderitza([
+      paradaDevolucio(30, 1, "recollida", {
+        biblioteca: null,
+        text: "C/ Major 1",
+        latitud: null,
+        longitud: null,
+      }),
+    ]);
+
+    expect(avisos()).toHaveLength(0);
   });
 });
