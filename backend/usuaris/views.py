@@ -15,17 +15,21 @@ from rest_framework.response import Response
 from rest_framework.status import (
     HTTP_200_OK,
     HTTP_201_CREATED,
+    HTTP_204_NO_CONTENT,
     HTTP_400_BAD_REQUEST,
     HTTP_409_CONFLICT,
 )
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from prestecs.permisos import EsUsuariActiu
+from usuaris.esborrat import CompteNoEsborrable, esborra_compte
 from usuaris.models import Adreca, FranjaDisponibilitat, Usuari
 from usuaris.permisos import EsRepartidorValidat
 from usuaris.serializers import (
     AdrecaSerializer,
     CAMP_OBLIGATORI,
     BibliotecaRegistreSerializer,
+    EsborrarCompteSerializer,
     FranjaSerializer,
     FrangesSerializer,
     RepartidorRegistreSerializer,
@@ -279,3 +283,25 @@ class AdrecaPredeterminadaView(generics.GenericAPIView):
             AdrecaSerializer(adreca).data,
             status=HTTP_200_OK,
         )
+
+
+class EsborrarCompteView(generics.GenericAPIView):
+    """Esborra el compte de l'usuari del token (US31-T3). Contracte a `docs/api-auth.md`.
+
+    Només per a usuaris lectors (una biblioteca o un repartidor reben 403). Cal la
+    contrasenya: si no és correcta, 400. Amb préstecs o comandes en curs, 409 amb
+    el motiu i no es canvia res. Si es pot, el compte s'anonimitza i es desactiva
+    (`usuaris/esborrat.py`) i es retorna 204; a partir d'aquí el token rep 401.
+    """
+
+    serializer_class = EsborrarCompteSerializer
+    permission_classes = [IsAuthenticated, EsUsuariActiu]
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            esborra_compte(request.user)
+        except CompteNoEsborrable as error:
+            return Response({"detail": error.motiu}, status=HTTP_409_CONFLICT)
+        return Response(status=HTTP_204_NO_CONTENT)

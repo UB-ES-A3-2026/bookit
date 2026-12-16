@@ -692,3 +692,21 @@ class AdrecaSerializer(serializers.ModelSerializer):
             instance.save(update_fields=["latitud", "longitud"])
 
         return instance
+
+
+CONTRASENYA_INCORRECTA = "La contrasenya no és correcta."
+
+
+class EsborrarCompteSerializer(serializers.Serializer):
+    """Confirmació per esborrar el compte (US31-T3): la contrasenya de l'usuari."""
+
+    contrasenya = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    def validate_contrasenya(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError(CONTRASENYA_INCORRECTA)
+        return value
