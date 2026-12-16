@@ -290,3 +290,33 @@ Qualsevol canvi d'aquest document passa per pull request.
     porta a iniciar sessió.
 - **Tipus**: error.
 - **Automatització**: pytest-django.
+
+## Matriu de traçabilitat
+
+| Criteri d'acceptació | Casos que el cobreixen | Cobertura |
+|---|---|---|
+| CA1: consultar i editar el perfil, carnet únic | CP-US31-01 a CP-US31-05, CP-US31-12 | Definit, pendent de la T1 i la T6 |
+| CA2: canviar la contrasenya, tots els rols | CP-US31-06, CP-US31-07, CP-US31-12 | Definit, pendent de la T2 i la T6 |
+| CA3: esborrar el compte amb la contrasenya, sense res en curs | CP-US31-08, CP-US31-10, CP-US31-11, CP-US31-12 | Definit, pendent de la T3 i la T7 |
+| CA4: dades personals esborrades i historial conservat | CP-US31-08, CP-US31-09 | Definit, pendent de la T3 |
+| CA5: la sessió es tanca i no es pot tornar a entrar | CP-US31-08 | Definit, pendent de la T3 i la T7 |
+
+Els tests de l'API seran els de la US31-T1 a T4, i els E2E, els de la US31-T10.
+
+## Decisions i abast
+
+- El correu no es pot canviar: és l'identificador per iniciar sessió. Pendent
+  del Product Owner (dubte de la issue de la US31).
+- Les biblioteques i els repartidors només poden canviar la contrasenya des de
+  l'aplicació; la resta de les seves dades i l'esborrat els gestiona
+  l'administrador. Pendent del Product Owner.
+- L'adreça del perfil és la que es va donar al registre, i és diferent de les
+  adreces de lliurament de "Les meves adreces" (US13): editar-la no en canvia
+  cap altra.
+- Esborrar el compte l'anonimitza: no s'esborra el registre de l'usuari, perquè
+  les comandes i els préstecs passats en depenen. El correu i el carnet queden
+  lliures per a un registre nou.
+- Una devolució programada però no rebuda vol dir que el préstec encara és en
+  curs, i per tant impedeix esborrar el compte.
+- El model d'usuari i l'autenticació són àrees sensibles (AGENTS.md): les
+  tasques T1 a T3 han d'explicar el pla abans de fer canvis.
