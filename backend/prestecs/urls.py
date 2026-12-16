@@ -16,6 +16,8 @@ from prestecs.views import (
     NotificacionsView,
     PrestecsView,
     RutaAvuiView,
+    RutaDemaView,
+    RecorregutRutaAvuiView,
 )
 from prestecs.views_devolucions import (
     CancellarDevolucioView,
@@ -79,6 +81,11 @@ urlpatterns = [
         name="ruta-avui-repartidor",
     ),
     path(
+        "repartidor/ruta-dema/",
+        RutaDemaView.as_view(),
+        name="ruta-dema-repartidor",
+    ),
+    path(
         "repartidor/parades/<int:pk>/completar/",
         CompletarParadaView.as_view(),
         name="completar-parada",
@@ -87,5 +94,10 @@ urlpatterns = [
         "repartidor/parades/<int:pk>/fallida/",
         FallarParadaView.as_view(),
         name="fallar-parada",
+    ),
+    path(
+        "repartidor/ruta-avui/recorregut/",
+        RecorregutRutaAvuiView.as_view(),
+        name="recorregut-ruta-avui-repartidor",
     ),
 ]

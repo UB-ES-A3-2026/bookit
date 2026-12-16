@@ -19,6 +19,11 @@ const props = defineProps({
   llocDe: { type: Function, required: true },
   // Noms dels tipus de parada ("Recollida", "Lliurament").
   tipus: { type: Object, required: true },
+  // Nom accessible del mapa; canvia quan es mostra la ruta de demà (US25).
+  etiqueta: { type: String, default: "Mapa amb les parades de la ruta d'avui" },
+  // Recorregut pels carrers (US23): `{ geometria, distancia_m, durada_s }`.
+  // `undefined` mentre es carrega i `null` si no se n'ha pogut obtenir cap.
+  recorregut: { type: Object, default: undefined },
   // Opcional: nom de cada parada quan no n'hi ha prou amb el tipus (p. ex. les
   // devolucions de la US9, "Recollida a casa").
   nomDe: { type: Function, default: null },
@@ -49,6 +54,69 @@ const paradesAmbUbicacio = computed(() =>
 );
 
 const senseUbicacio = computed(() => props.parades.length - paradesAmbUbicacio.value.length);
+
+// Punts del recorregut en l'ordre de Leaflet, `[latitud, longitud]`. L'API
+// els envia com a `[longitud, latitud]`; si la geometria no és vàlida es
+// considera que no hi ha recorregut.
+const puntsRecorregut = computed(() => {
+  const geometria = props.recorregut?.geometria;
+  if (!Array.isArray(geometria) || geometria.length < 2) {
+    return null;
+  }
+  const punts = [];
+  for (const punt of geometria) {
+    const longitud = Array.isArray(punt) ? coordenada(punt[0]) : null;
+    const latitud = Array.isArray(punt) ? coordenada(punt[1]) : null;
+    if (latitud === null || longitud === null) {
+      return null;
+    }
+    punts.push([latitud, longitud]);
+  }
+  return punts;
+});
+
+const recorregutCarregat = computed(() => props.recorregut !== undefined);
+
+// Només s'espera un recorregut quan hi ha almenys dues parades al mapa.
+const avisRecorregut = computed(() => {
+  if (!recorregutCarregat.value || puntsRecorregut.value || paradesAmbUbicacio.value.length < 2) {
+    return "";
+  }
+  return "No s'ha pogut calcular el recorregut pels carrers. Les parades surten al mapa numerades en l'ordre de la ruta.";
+});
+
+function textDistancia(metres) {
+  if (metres < 1000) {
+    return `${Math.round(metres)} m`;
+  }
+  const km = (metres / 1000).toLocaleString("ca-ES", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  return `${km} km`;
+}
+
+function textDurada(segons) {
+  const minuts = Math.max(1, Math.round(segons / 60));
+  if (minuts < 60) {
+    return `${minuts} min`;
+  }
+  const hores = Math.floor(minuts / 60);
+  const resta = minuts % 60;
+  return resta ? `${hores} h ${resta} min` : `${hores} h`;
+}
+
+const resumRecorregut = computed(() => {
+  if (!puntsRecorregut.value) {
+    return null;
+  }
+  const distancia = coordenada(props.recorregut.distancia_m);
+  const durada = coordenada(props.recorregut.durada_s);
+  return {
+    distancia: distancia !== null && distancia >= 0 ? textDistancia(distancia) : null,
+    durada: durada !== null && durada >= 0 ? textDurada(durada) : null,
+  };
+});
 
 const avis = computed(() => {
   if (props.parades.length === 0 || senseUbicacio.value === 0) {
@@ -103,19 +171,26 @@ function dibuixaParades() {
     return;
   }
 
-  // El recorregut uneix les parades en ordre.
-  if (punts.length > 1) {
-    L.polyline(
-      punts.map(({ latitud, longitud }) => [latitud, longitud]),
-      { color: "#6b5d52", weight: 3, opacity: 0.7, dashArray: "6 8", interactive: false },
-    ).addTo(capaParades);
+  // El recorregut pels carrers que retorna l'API. Si no n'hi ha, només es
+  // mostren les parades numerades: les línies rectes farien semblar que és el
+  // camí que cal seguir.
+  const recorregut = puntsRecorregut.value;
+  if (recorregut) {
+    L.polyline(recorregut, {
+      className: "recorregut-ruta",
+      color: "#980000",
+      weight: 4,
+      opacity: 0.8,
+      interactive: false,
+    }).addTo(capaParades);
   }
   punts.forEach((punt) => marcador(punt).addTo(capaParades));
 
-  mapa.fitBounds(
-    L.latLngBounds(punts.map(({ latitud, longitud }) => [latitud, longitud])),
-    { padding: [32, 32], maxZoom: ZOOM_MAXIM_AJUST },
-  );
+  const limits = L.latLngBounds(punts.map(({ latitud, longitud }) => [latitud, longitud]));
+  if (recorregut) {
+    limits.extend(L.latLngBounds(recorregut));
+  }
+  mapa.fitBounds(limits, { padding: [32, 32], maxZoom: ZOOM_MAXIM_AJUST });
 }
 
 function creaMapa() {
@@ -133,8 +208,8 @@ function destrueixMapa() {
 // El contenidor només existeix quan hi ha alguna parada amb ubicació; el mapa
 // es crea, s'actualitza o es destrueix quan canvien les parades.
 watch(
-  paradesAmbUbicacio,
-  async (punts) => {
+  [paradesAmbUbicacio, puntsRecorregut],
+  async ([punts]) => {
     await nextTick();
     if (punts.length === 0 || !contenidor.value) {
       destrueixMapa();
@@ -159,9 +234,20 @@ onBeforeUnmount(destrueixMapa);
       class="mapa"
       data-testid="mapa-parades"
       role="region"
-      aria-label="Mapa amb les parades de la ruta d'avui"
+      :aria-label="etiqueta"
     ></div>
+    <p v-if="resumRecorregut" class="resum-recorregut" data-testid="resum-recorregut">
+      <span v-if="resumRecorregut.distancia">
+        Distància: <strong>{{ resumRecorregut.distancia }}</strong>
+      </span>
+      <span v-if="resumRecorregut.durada">
+        Temps estimat: <strong>{{ resumRecorregut.durada }}</strong>
+      </span>
+    </p>
     <p v-if="avis" class="avis-mapa" role="note">{{ avis }}</p>
+    <p v-if="avisRecorregut" class="avis-mapa avis-recorregut" role="note">
+      {{ avisRecorregut }}
+    </p>
   </section>
 </template>
 
@@ -177,6 +263,19 @@ onBeforeUnmount(destrueixMapa);
   overflow: hidden;
   /* Leaflet fa servir z-index alts: es limiten al mapa perquè no tapin la capçalera. */
   isolation: isolate;
+}
+
+.resum-recorregut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0.75rem 0 0;
+  color: #4a3f36;
+  font-size: 0.95rem;
+}
+
+.resum-recorregut:empty {
+  display: none;
 }
 
 .avis-mapa {
