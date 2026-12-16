@@ -315,6 +315,21 @@ class UsuariActualSerializer(serializers.ModelSerializer):
         return dades
 
 
+def usuari_actiu_bloquejat(usuari):
+    """Torna a llegir `usuari` amb la fila bloquejada fins al final de la transacció.
+
+    Les peticions del compte (US31) llegeixen l'usuari en autenticar el token. Si
+    mentrestant s'ha esborrat el compte (`usuaris/esborrat.py`, que bloqueja la
+    mateixa fila), desar amb les dades d'abans el tornaria a activar. Aquí s'espera
+    que acabi l'esborrat i, si el compte ja no està actiu, es respon 401 com amb el
+    token d'un compte desactivat. Cal cridar-la dins d'una transacció.
+    """
+    actual = Usuari.objects.select_for_update().get(pk=usuari.pk)
+    if not actual.is_active:
+        raise AuthenticationFailed("User is inactive", code="user_inactive")
+    return actual
+
+
 class PerfilUsuariSerializer(serializers.ModelSerializer):
     """Edició del perfil d'un usuari lector (US31-T1). Contracte a `docs/api-auth.md`.
 
@@ -358,7 +373,13 @@ class PerfilUsuariSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         try:
             with transaction.atomic():
-                return super().update(instance, validated_data)
+                usuari = usuari_actiu_bloquejat(instance)
+                for camp, valor in validated_data.items():
+                    setattr(usuari, camp, valor)
+                # Només es desen els camps del perfil: desar-ho tot tornaria a escriure
+                # el correu, l'estat o la contrasenya que l'usuari tenia en llegir-lo.
+                usuari.save(update_fields=list(validated_data))
+                return usuari
         except IntegrityError as error:
             # Dos usuaris poden demanar el mateix carnet alhora i passar tots dos la
             # comprovació: la base de dades rebutja el segon. Rep el mateix missatge
@@ -794,10 +815,11 @@ class CanviContrasenyaSerializer(serializers.Serializer):
         return attrs
 
     def save(self):
-        usuari = self.context["request"].user
-        usuari.set_password(self.validated_data["contrasenya_nova"])
-        usuari.save(update_fields=["password"])
-        return usuari
+        with transaction.atomic():
+            usuari = usuari_actiu_bloquejat(self.context["request"].user)
+            usuari.set_password(self.validated_data["contrasenya_nova"])
+            usuari.save(update_fields=["password"])
+            return usuari
 
 
 CONTRASENYA_INCORRECTA = "La contrasenya no és correcta."
