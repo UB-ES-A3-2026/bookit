@@ -215,7 +215,7 @@ Amb aquest abast, la T11 (component d'avís) passa a la US1 com a US1-T18, la T1
 
 ### US1 — Registre d'usuari
 
-El contracte de l'endpoint de registre és a `docs/api-registre.md`. La T5 (tokens JWT al registre) s'ha eliminat: el criteri només demana redirigir a la pàgina principal, i el JWT arribarà amb la US d'inici de sessió.
+El contracte de l'endpoint de registre és a `docs/api-registre.md`. La US24 actualitza el flux: després d'un registre correcte, el frontend desa els tokens i el perfil retornats per l'API i inicia la sessió automàticament.
 
 | ID | Tasca | Rol | Depèn de | Delegació | Estat |
 |---|---|---|---|---|---|
@@ -436,10 +436,12 @@ Variables del Render Web Service del backend. `<backend>` i `<frontend>` són el
 | `POSTGRES_HOST` | Host directe de Neon, sense `-pooler` |
 | `EMAIL_HOST`, `EMAIL_PORT` | Servidor SMTP. Amb Brevo: `smtp-relay.brevo.com` i `2525` (el 2525 per si el pla gratuït de Render bloqueja els ports SMTP habituals) |
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Login i clau SMTP del proveïdor de correu |
+| `OPENROUTESERVICE_API_KEY` | Clau privada del compte d'OpenRouteService (US23); només al backend, mai al frontend |
 | `EMAIL_USE_TLS` | `True` |
 | `DEFAULT_FROM_EMAIL` | Remitent verificat al proveïdor, p. ex. `bookit <adreça@exemple.cat>` |
 
 Amb `DJANGO_DEBUG=False`, les cookies segures, la redirecció a HTTPS, HSTS i `POSTGRES_SSLMODE=require` s'activen sols. Si s'afegeix un domini propi, cal afegir-lo a les variables de domini.
+La clau d'OpenRouteService s'ha de crear al compte HeiGIT i afegir manualment com a secret del Render Web Service del backend; no s'ha de desar al repositori ni exposar-la al codi Vue.
 
 ### Pendent
 

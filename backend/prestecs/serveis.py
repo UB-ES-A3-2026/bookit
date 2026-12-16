@@ -27,6 +27,11 @@ NOTIFICACIONS = {
 # Mentre la comanda no tingui repartidor assignat (US12), no en podem dir el nom.
 EN_CAMI_SENSE_REPARTIDOR = "El repartidor ja porta la teva comanda. Està en camí!"
 
+NOTIFICACIONS_RECOLLIDA = {
+    Estat.PREPARADA: "La teva comanda ja està llesta per recollir a {biblioteca}.",
+    Estat.LLIURADA: "Has recollit la teva comanda a {biblioteca}. Gaudeix del teu llibre!",
+}
+
 
 class TransicioNoPermesa(Exception):
     """La comanda no pot passar de l'estat actual al que es demana."""
@@ -125,8 +130,17 @@ def desa_coordenades_lliurament(comanda):
     return coordenades is not None
 
 
-def text_notificacio(estat, repartidor=None):
+def text_notificacio(estat, repartidor=None, comanda=None):
     """Text de la notificació d'una comanda que passa a `estat`."""
+    if (
+        comanda is not None
+        and comanda.tipus_lliurament == Comanda.TipusLliurament.RECOLLIDA
+        and estat in NOTIFICACIONS_RECOLLIDA
+    ):
+        perfil_biblioteca = getattr(comanda.biblioteca, "biblioteca", None)
+        nom_biblioteca = getattr(perfil_biblioteca, "nom", None) or getattr(comanda.biblioteca, "name", None)or "la biblioteca"
+        return NOTIFICACIONS_RECOLLIDA[estat].format(biblioteca=nom_biblioteca)
+
     if estat == Estat.EN_CAMI:
         if repartidor is None:
             return EN_CAMI_SENSE_REPARTIDOR
@@ -139,7 +153,7 @@ def notifica(comanda, repartidor=None):
     return Notificacio.objects.create(
         usuari_id=comanda.usuari_id,
         comanda=comanda,
-        text=text_notificacio(comanda.estat, repartidor),
+        text=text_notificacio(comanda.estat, repartidor, comanda=comanda),
     )
 
 
@@ -256,10 +270,10 @@ class ParadaEnEstatTerminal(Exception):
 
 
 class ParadaAmbComandaInvalida(Exception):
-    """La comanda no permet completar aquest lliurament."""
+    """La comanda (o la devolució, US9) no permet completar aquesta parada."""
 
-    def __init__(self):
-        super().__init__("La comanda no permet completar aquest lliurament.")
+    def __init__(self, missatge="La comanda no permet completar aquest lliurament."):
+        super().__init__(missatge)
 
 
 class LliuramentSenseRecollida(ParadaAmbComandaInvalida):
@@ -271,6 +285,33 @@ class LliuramentSenseRecollida(ParadaAmbComandaInvalida):
         )
 
 
+class ParadaDUnDiaFutur(Exception):
+    """La parada és d'una ruta de demà o d'un altre dia que encara no ha arribat."""
+
+    def __init__(self):
+        super().__init__("Aquesta parada és d'una ruta d'un altre dia i encara no es pot marcar.")
+
+
+def comprova_que_la_ruta_es_d_avui_o_d_abans(parada):
+    """La ruta de demà només es pot consultar (US25): les parades no es poden marcar."""
+    if parada.ruta.data > timezone.localdate():
+        raise ParadaDUnDiaFutur()
+
+def bloqueja_devolucio_de_la_parada(parada):
+    """Si la parada és d'una devolució (US9), bloqueja la devolució abans que la parada.
+
+    Cancel·lar una devolució bloqueja primer la devolució i després les seves
+    parades. Completar o fer fallar una parada ha de seguir el mateix ordre: si no,
+    les dues operacions alhora s'esperarien mútuament i la base de dades n'avortaria
+    una.
+    """
+    from prestecs.models import Devolucio, Parada
+
+    id_devolucio = Parada.objects.filter(pk=parada.pk).values_list("devolucio_id", flat=True).first()
+    if id_devolucio is not None:
+        list(Devolucio.objects.select_for_update().filter(pk=id_devolucio).values_list("pk", flat=True))
+
+
 def completa_parada(parada):
     """Completa una parada i canvia l'estat de la comanda en la mateixa transacció.
 
@@ -279,16 +320,23 @@ def completa_parada(parada):
     l'usuari rep la notificació amb el nom del repartidor de la ruta (US8). Si la
     comanda no pot fer aquest canvi, per exemple perquè s'ha cancel·lat o perquè
     encara no s'ha recollit, la parada no es completa.
+
+    Les parades d'una devolució (US9-T3) canvien la devolució en lloc d'una comanda:
+    vegeu `completa_parada_devolucio`.
     """
 
+    from prestecs.devolucions import ParadaDevolucioNoValida, completa_parada_devolucio
     from prestecs.models import Parada
 
     with transaction.atomic():
+        bloqueja_devolucio_de_la_parada(parada)
         parada = (
-            Parada.objects.select_for_update()
-            .select_related("ruta", "comanda")
+            Parada.objects.select_for_update(of=("self",))
+            .select_related("ruta", "comanda", "devolucio")
             .get(pk=parada.pk)
         )
+
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
 
         if parada.estat == Parada.Estat.COMPLETADA:
             raise ParadaJaCompletada()
@@ -298,6 +346,16 @@ def completa_parada(parada):
             Parada.Estat.CANCELLADA,
         ):
             raise ParadaEnEstatTerminal()
+
+        if parada.es_devolucio:
+            try:
+                completa_parada_devolucio(parada, parada.ruta.repartidor)
+            except ParadaDevolucioNoValida as error:
+                raise ParadaAmbComandaInvalida(str(error)) from error
+            parada.estat = Parada.Estat.COMPLETADA
+            parada.completada_el = timezone.now()
+            parada.save(update_fields=["estat", "completada_el"])
+            return parada
 
         if parada.tipus == Parada.Tipus.RECOLLIDA:
             nou_estat = Comanda.Estat.EN_CAMI
@@ -336,14 +394,18 @@ class ParadaNoEsPotFallar(Exception):
 
 
 def fallar_parada(parada, motiu):
+    from prestecs.devolucions import falla_parada_devolucio
     from prestecs.models import Parada
 
     with transaction.atomic():
+        bloqueja_devolucio_de_la_parada(parada)
         parada = (
-            Parada.objects.select_for_update()
-            .select_related("ruta", "comanda")
+            Parada.objects.select_for_update(of=("self",))
+            .select_related("ruta", "comanda", "devolucio")
             .get(pk=parada.pk)
         )
+
+        comprova_que_la_ruta_es_d_avui_o_d_abans(parada)
 
         if parada.estat == Parada.Estat.FALLIDA:
             if parada.motiu == motiu:
@@ -359,6 +421,10 @@ def fallar_parada(parada, motiu):
         parada.estat = Parada.Estat.FALLIDA
         parada.motiu = motiu
         parada.save(update_fields=["estat", "motiu"])
+
+        if parada.es_devolucio:
+            falla_parada_devolucio(parada)
+            return parada
 
         comanda = parada.comanda
         if comanda.estat == Comanda.Estat.EN_CAMI:
@@ -401,3 +467,5 @@ def torna_a_planificar(comanda, parada_fallida):
         ]
     )
     assigna_comanda(comanda)
+
+

@@ -12,7 +12,13 @@ from django.utils.http import urlsafe_base64_decode
 from rest_framework import generics
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.status import (HTTP_200_OK, HTTP_400_BAD_REQUEST, HTTP_409_CONFLICT)
+from rest_framework.status import (
+    HTTP_200_OK,
+    HTTP_201_CREATED,
+    HTTP_400_BAD_REQUEST,
+    HTTP_409_CONFLICT,
+)
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from usuaris.models import Adreca, FranjaDisponibilitat, Usuari
 from usuaris.permisos import EsRepartidorValidat
@@ -25,16 +31,30 @@ from usuaris.serializers import (
     RepartidorRegistreSerializer,
     UsuariActualSerializer,
     UsuariRegistreSerializer,
+    ContrasenyaOblidadaSerializer,
+    RestablirContrasenyaSerializer,
+    enviar_correu_canvi_contrasenya,
     enviar_correu_verificacio,
     missatges_contrasenya,
+)
+
+
+MISSATGE_CONTRASENYA_OBLIDADA = (
+    "Si el compte existeix i està actiu, rebràs un correu "
+    "amb les instruccions per canviar la contrasenya."
+)
+
+ENLLAC_CONTRASENYA_INVALID = (
+    "L'enllaç per canviar la contrasenya no és vàlid o ha caducat."
 )
 
 
 class RegistreView(generics.CreateAPIView):
     """Registra un usuari nou (US1). Contracte a `docs/api-registre.md`.
 
-    Retorna 201 amb les dades de l'usuari creat (sense la contrasenya) o 400 amb
-    els errors agrupats per camp.
+    Retorna 201 amb les dades de l'usuari creat (sense la contrasenya) i els tokens
+    `access` i `refresh`, perquè quedi amb la sessió iniciada (US24), o 400 amb els
+    errors agrupats per camp.
     """
 
     serializer_class = UsuariRegistreSerializer
@@ -43,6 +63,20 @@ class RegistreView(generics.CreateAPIView):
     # Sense autenticació: així una sessió oberta (p. ex. de l'admin)
     # no obliga a enviar el token CSRF.
     authentication_classes = []
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        usuari = serializer.save()
+        # Els mateixos tokens que retorna l'inici de sessió. Només els rep el rol
+        # usuari: els repartidors i les biblioteques s'han de validar abans d'entrar.
+        refresc = RefreshToken.for_user(usuari)
+        dades = {
+            **serializer.data,
+            "access": str(refresc.access_token),
+            "refresh": str(refresc),
+        }
+        return Response(dades, status=HTTP_201_CREATED)
 
 
 class UsuariActualView(generics.RetrieveAPIView):
@@ -256,5 +290,73 @@ class AdrecaPredeterminadaView(generics.GenericAPIView):
 
         return Response(
             AdrecaSerializer(adreca).data,
+            status=HTTP_200_OK,
+        )
+
+
+class ContrasenyaOblidadaView(generics.GenericAPIView):
+    serializer_class = ContrasenyaOblidadaSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        usuari = Usuari.objects.filter(
+            email__iexact=serializer.validated_data["correu"],
+            is_active=True,
+        ).first()
+
+        if usuari is not None:
+            enviar_correu_canvi_contrasenya(usuari)
+
+        return Response(
+            {"detail": MISSATGE_CONTRASENYA_OBLIDADA},
+            status=HTTP_200_OK,
+        )
+
+class RestablirContrasenyaView(generics.GenericAPIView):
+    serializer_class = RestablirContrasenyaSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def usuari_de_l_enllac(self, uidb64, token):
+        try:
+            uid = force_str(urlsafe_base64_decode(uidb64))
+            usuari = Usuari.objects.get(pk=uid, is_active=True)
+        except (
+            TypeError,
+            ValueError,
+            OverflowError,
+            UnicodeDecodeError,
+            binascii.Error,
+            Usuari.DoesNotExist,
+        ):
+            return None
+
+        if not default_token_generator.check_token(usuari, token):
+            return None
+        return usuari
+
+    def post(self, request, uidb64, token):
+        usuari = self.usuari_de_l_enllac(uidb64, token)
+        if usuari is None:
+            return Response(
+                {"detail": ENLLAC_CONTRASENYA_INVALID},
+                status=HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = self.get_serializer(
+            data=request.data,
+            context={**self.get_serializer_context(), "usuari": usuari},
+        )
+        serializer.is_valid(raise_exception=True)
+
+        usuari.set_password(serializer.validated_data["contrasenya"])
+        usuari.save(update_fields=["password"])
+
+        return Response(
+            {"detail": "La contrasenya s'ha canviat correctament."},
             status=HTTP_200_OK,
         )

@@ -16,6 +16,7 @@ const NOMS_RUTES = [
   "cataleg",
   "cataleg-afegir",
   "comandes-biblioteca",
+  "devolucions-biblioteca",
   "espai-repartidor",
   "ruta-repartidor",
   "franges-repartidor",
@@ -103,6 +104,7 @@ describe("menú de l'usuari de la capçalera", () => {
       "El meu catàleg",
       "Afegir un llibre",
       "Comandes pendents",
+      "Devolucions pendents",
     ]);
   });
 

@@ -1,11 +1,16 @@
 import { createApp, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import HomeView from "../views/HomeView.vue";
 import RegisterView from "../views/RegisterView.vue";
 import router, { requereixSessio } from "../router";
 import { useSessioStore } from "../stores/sessio.js";
+
+// La pantalla d'inici carrega el catàleg en muntar-se (US22): aquí no cal cap petició real.
+vi.mock("../services/cataleg.js", () => ({
+  llistaLlibresInici: vi.fn().mockResolvedValue({ count: 0, next: null, previous: null, results: [] }),
+}));
 
 const routes = [
   { path: "/", name: "home", component: HomeView },
