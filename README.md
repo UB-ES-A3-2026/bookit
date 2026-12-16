@@ -244,6 +244,16 @@ pip install -r backend/requirements.txt
 
 cd backend && python manage.py collectstatic --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
 
+Si el servei de Render es crea com a servei Docker (és el cas del backend de develop), Render construeix la imatge amb `backend/Dockerfile`, que ja recull els fitxers estàtics en construir-se. Configuració del servei:
+
+| Camp a Render | Valor |
+|---|---|
+| Root Directory | `backend` |
+| Dockerfile Path | `Dockerfile` |
+| Docker Command | `sh arrenca.sh` |
+
+`arrenca.sh` aplica les migracions pendents i aixeca Gunicorn al port de Render. El Docker Command de Render no passa per cap shell, així que no admet `&&`: per això les ordres són a l'script. Si `migrate` falla, el servei no arrenca i el desplegament queda en error.
+
 ### Frontend a Render Static Site
 
 El frontend es publica com a lloc estàtic: Render fa el build de Vue i serveix els fitxers de `frontend/dist`. Configuració del servei:
