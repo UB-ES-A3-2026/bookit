@@ -136,14 +136,17 @@ test.describe("comanda amb diversos llibres (US6)", () => {
       });
     });
 
+    // El lliurament a domicili passa pel pagament (US29, pagament-enviament.spec.js):
+    // aquí es prova la comanda de diversos llibres amb recollida a la biblioteca.
+    await page.getByLabel(/Recollida a la biblioteca/).check();
     await page.getByRole("button", { name: "Confirmar comanda", exact: true }).click();
 
     await expect(page.getByText("Encara no has afegit cap llibre a la comanda.", { exact: true })).toBeVisible();
     expect(cosEnviat).toEqual({
       biblioteca: 3,
       llibres: [7, 9],
-      tipus_lliurament: "domicili",
-      adreca_lliurament: "C/ Major 1",
+      tipus_lliurament: "recollida",
+      adreca_lliurament: "",
     });
   });
 
@@ -198,6 +201,7 @@ test.describe("comanda amb diversos llibres (US6)", () => {
     });
 
     await page.goto("/comanda");
+    await page.getByLabel(/Recollida a la biblioteca/).check();
     await page.getByRole("button", { name: "Confirmar comanda", exact: true }).click();
 
     await expect(page.getByRole("alert").getByText("Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera", { exact: true })).toBeVisible();
