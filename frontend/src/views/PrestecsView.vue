@@ -7,6 +7,7 @@ import {
   llistaPrestecs,
   programaDevolucio,
 } from "../services/prestecs.js";
+import { adrecaPredeterminada } from "../services/adreces.js";
 
 const sessio = useSessioStore();
 
@@ -24,14 +25,17 @@ const errorFormulari = ref("");
 const cancelant = ref({});
 const errorsCancel = ref({});
 
-function adrecaDelPerfil() {
-  return sessio.usuari?.adreca ?? sessio.usuari?.address ?? "";
+// Adreça predeterminada de l'usuari (US33). Si no en té, es fa servir la del perfil.
+const predeterminada = ref("");
+
+function adrecaPerDefecte() {
+  return predeterminada.value || (sessio.usuari?.adreca ?? sessio.usuari?.address ?? "");
 }
 
 function obreFormulari(prestec) {
   obert.value = prestec.id;
   tipus.value = "biblioteca";
-  adreca.value = adrecaDelPerfil();
+  adreca.value = adrecaPerDefecte();
   errorFormulari.value = "";
 }
 
@@ -50,7 +54,7 @@ function primerError(dades) {
 }
 
 async function confirmaDevolucio(prestec) {
-  if (tipus.value === "domicili" && !adreca.value.trim() && !adrecaDelPerfil().trim()) {
+  if (tipus.value === "domicili" && !adreca.value.trim() && !adrecaPerDefecte().trim()) {
     errorFormulari.value = "Indica l'adreça on s'han de recollir els llibres.";
     return;
   }
@@ -128,7 +132,19 @@ async function carregaPrestecs() {
   }
 }
 
-onMounted(carregaPrestecs);
+async function carregaAdrecaPredeterminada() {
+  const adrecaPerfil = adrecaPerDefecte();
+  predeterminada.value = await adrecaPredeterminada();
+  // Si el formulari ja era obert amb l'adreça del perfil, es posa la predeterminada.
+  if (obert.value !== null && adreca.value === adrecaPerfil) {
+    adreca.value = adrecaPerDefecte();
+  }
+}
+
+onMounted(() => {
+  carregaPrestecs();
+  carregaAdrecaPredeterminada();
+});
 </script>
 
 <template>

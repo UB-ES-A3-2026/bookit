@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from cataleg.models import Llibre
 from prestecs.models import Comanda, Devolucio, Notificacio, Pagament, Prestec
+from usuaris.adreces import adreca_per_defecte
 from usuaris.models import Usuari
 
 # Missatges del contracte (docs/api-comandes.md). Els del límit i l'estoc són
@@ -135,7 +136,8 @@ class ConfirmacioComandaSerializer(serializers.Serializer):
         default=Comanda.TipusLliurament.DOMICILI,
         error_messages={"invalid_choice": TIPUS_LLIURAMENT_INVALID, "null": TIPUS_LLIURAMENT_INVALID},
     )
-    # Si no s'envia, és null o és buida, es porta a l'adreça del perfil de l'usuari.
+    # Si no s'envia, és null o és buida, es porta a l'adreça predeterminada de
+    # l'usuari o, si no en té, a la del perfil (US33).
     adreca_lliurament = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, default=""
     )
@@ -173,7 +175,9 @@ class ConfirmacioComandaSerializer(serializers.Serializer):
             dades["adreca_lliurament"] = ""
             return dades
 
-        adreca = dades["adreca_lliurament"] or self.context["request"].user.address
+        adreca = dades["adreca_lliurament"]
+        if not adreca or not adreca.strip():
+            adreca = adreca_per_defecte(self.context["request"].user)
         if not adreca.strip():
             raise serializers.ValidationError({"adreca_lliurament": [ADRECA_OBLIGATORIA]})
         dades["adreca_lliurament"] = adreca.strip()
@@ -245,7 +249,8 @@ class ProgramacioDevolucioSerializer(serializers.Serializer):
             "invalid_choice": TIPUS_DEVOLUCIO_INVALID,
         },
     )
-    # Si no s'envia, és null o és buida, es fa servir l'adreça del perfil.
+    # Si no s'envia, és null o és buida, es fa servir l'adreça predeterminada o,
+    # si l'usuari no en té, la del perfil (US33).
     adreca_recollida = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, default=""
     )
@@ -281,7 +286,9 @@ class ProgramacioDevolucioSerializer(serializers.Serializer):
             dades["adreca_recollida"] = ""
             return dades
 
-        adreca = (dades["adreca_recollida"] or self.context["request"].user.address).strip()
+        adreca = (dades["adreca_recollida"] or "").strip()
+        if not adreca:
+            adreca = adreca_per_defecte(self.context["request"].user).strip()
         if not adreca:
             raise serializers.ValidationError({"adreca_recollida": [ADRECA_RECOLLIDA_OBLIGATORIA]})
         dades["adreca_recollida"] = adreca

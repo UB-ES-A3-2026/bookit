@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../services/api.js";
 import {
+  adrecaPredeterminada,
   afegeixAdreca,
   editaAdreca,
   llistaAdreces,
   marcaAdrecaPredeterminada,
   suprimeixAdreca,
+  textAdreca,
 } from "../services/adreces.js";
 
 vi.mock("../services/api.js", () => ({
@@ -63,5 +65,54 @@ describe("servei d'adreces", () => {
     await suprimeixAdreca(4);
 
     expect(api.delete).toHaveBeenCalledWith("/usuaris/adreces/4/");
+  });
+});
+
+// Adreça predeterminada per a la comanda i la devolució (US33-T2).
+describe("adreça predeterminada", () => {
+  const sants = {
+    id: 1,
+    carrer: "C/ de Sants 20",
+    pis: "2n 1a",
+    codi_postal: "08014",
+    municipi: "Barcelona",
+    predeterminada: true,
+  };
+  const gracia = {
+    id: 2,
+    carrer: "Pg. de Gràcia 5",
+    pis: "3r",
+    codi_postal: "08007",
+    municipi: "Barcelona",
+    predeterminada: false,
+  };
+
+  it("escriu una adreça com a text amb carrer, pis, codi postal i municipi", () => {
+    expect(textAdreca(gracia)).toBe("Pg. de Gràcia 5, 3r, 08007 Barcelona");
+  });
+
+  it("retorna la predeterminada com a text", async () => {
+    api.get.mockResolvedValue({ data: [gracia, sants] });
+
+    await expect(adrecaPredeterminada()).resolves.toBe("C/ de Sants 20, 2n 1a, 08014 Barcelona");
+    expect(api.get).toHaveBeenCalledWith("/usuaris/adreces/");
+  });
+
+  it("retorna text buit si cap adreça és la predeterminada", async () => {
+    api.get.mockResolvedValue({ data: [gracia] });
+
+    await expect(adrecaPredeterminada()).resolves.toBe("");
+  });
+
+  it("retorna text buit si no hi ha cap adreça desada", async () => {
+    api.get.mockResolvedValue({ data: [] });
+
+    await expect(adrecaPredeterminada()).resolves.toBe("");
+  });
+
+  it("retorna text buit si falla la consulta", async () => {
+    api.get.mockRejectedValue(new Error("Error de xarxa"));
+
+    await expect(adrecaPredeterminada()).resolves.toBe("");
   });
 });
