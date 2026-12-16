@@ -20,3 +20,8 @@ export async function canviaContrasenya(contrasenyaActual, contrasenyaNova) {
   });
   return resposta.data;
 }
+
+// Esborra el compte de l'usuari (US31-T7). Respon 204 sense cos.
+export async function esborraCompte(contrasenya) {
+  await api.post("/auth/me/esborrar/", { contrasenya });
+}
