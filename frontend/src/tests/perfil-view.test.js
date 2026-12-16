@@ -10,6 +10,7 @@ const servei = vi.hoisted(() => ({
   obtePerfil: vi.fn(),
   editaPerfil: vi.fn(),
   canviaContrasenya: vi.fn(),
+  esborraCompte: vi.fn(),
 }));
 
 vi.mock("../services/compte.js", () => servei);
@@ -29,6 +30,7 @@ const PERFIL = {
 };
 
 let wrapper;
+let router;
 
 function errorApi(status, data) {
   return Object.assign(new Error("Error de l'API"), { response: { status, data } });
@@ -38,10 +40,10 @@ async function renderitza({ rol = "usuari", usuari = { ...PERFIL } } = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useSessioStore().iniciarSessio({ accessToken: "token-de-prova", rol, usuari });
-  const router = createRouter({ history: createMemoryHistory(), routes: rutesCompte });
+  router = createRouter({ history: createMemoryHistory(), routes: rutesCompte });
   await router.push("/perfil");
   await router.isReady();
-  wrapper = mount(PerfilView, { global: { plugins: [pinia, router] } });
+  wrapper = mount(PerfilView, { global: { plugins: [pinia, router] }, attachTo: document.body });
   await flushPromises();
 }
 
@@ -57,6 +59,8 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
+  sessionStorage.clear();
+  localStorage.clear();
 });
 
 describe("El meu perfil", () => {
@@ -219,4 +223,111 @@ describe("Perfil d'una biblioteca o un repartidor", () => {
       expect(wrapper.text()).toContain("compte@example.cat");
     },
   );
+});
+
+describe("Esborrar el compte", () => {
+  async function obreConfirmacio() {
+    await wrapper.get(".targeta-perill .danger-button").trigger("click");
+  }
+
+  async function confirma(contrasenya) {
+    await camp("contrasenya-esborrat").setValue(contrasenya);
+    await wrapper.get(".confirmacio-esborrat").trigger("submit");
+    await flushPromises();
+  }
+
+  it("demana la contrasenya abans d'esborrar-lo i posa el focus al camp", async () => {
+    await renderitza();
+
+    expect(wrapper.find("#contrasenya-esborrat").exists()).toBe(false);
+    await obreConfirmacio();
+    await flushPromises();
+
+    expect(document.activeElement).toBe(camp("contrasenya-esborrat").element);
+    expect(servei.esborraCompte).not.toHaveBeenCalled();
+  });
+
+  it("no envia res sense contrasenya", async () => {
+    await renderitza();
+    await obreConfirmacio();
+
+    await confirma("");
+
+    expect(servei.esborraCompte).not.toHaveBeenCalled();
+    expect(wrapper.get("#error-contrasenya-esborrat").text()).toBe("Aquest camp és obligatori.");
+  });
+
+  it("esborra el compte, buida la cistella, tanca la sessió i torna a l'inici", async () => {
+    servei.esborraCompte.mockResolvedValue(undefined);
+    localStorage.setItem("bookit.comanda.25", JSON.stringify([{ id: 7 }]));
+    await renderitza();
+    await obreConfirmacio();
+
+    await confirma("La.Meva.2026");
+
+    expect(servei.esborraCompte).toHaveBeenCalledWith("La.Meva.2026");
+    expect(useSessioStore().autenticat).toBe(false);
+    expect(sessionStorage.getItem("bookit.sessio")).toBeNull();
+    expect(localStorage.getItem("bookit.comanda.25")).toBeNull();
+    expect(router.currentRoute.value.name).toBe("home");
+  });
+
+  it("mostra l'error de la contrasenya i manté la sessió", async () => {
+    servei.esborraCompte.mockRejectedValue(
+      errorApi(400, { contrasenya: ["La contrasenya no és correcta."] }),
+    );
+    await renderitza();
+    await obreConfirmacio();
+
+    await confirma("Dolenta");
+
+    expect(wrapper.get("#error-contrasenya-esborrat").text()).toBe(
+      "La contrasenya no és correcta.",
+    );
+    expect(useSessioStore().autenticat).toBe(true);
+    expect(router.currentRoute.value.name).toBe("perfil");
+  });
+
+  it("mostra el motiu quan té préstecs o comandes en curs", async () => {
+    const motiu = "No pots esborrar el compte mentre tinguis llibres en préstec. Torna'ls primer.";
+    servei.esborraCompte.mockRejectedValue(errorApi(409, { detail: motiu }));
+    await renderitza();
+    await obreConfirmacio();
+
+    await confirma("La.Meva.2026");
+
+    expect(wrapper.get(".confirmacio-esborrat .form-error").text()).toBe(motiu);
+    expect(useSessioStore().autenticat).toBe(true);
+    expect(wrapper.get(".danger-button--fort").attributes("disabled")).toBeUndefined();
+  });
+
+  it("mostra un error general si falla per un altre motiu", async () => {
+    servei.esborraCompte.mockRejectedValue(errorApi(500, {}));
+    await renderitza();
+    await obreConfirmacio();
+
+    await confirma("La.Meva.2026");
+
+    expect(wrapper.get(".confirmacio-esborrat .form-error").text()).toBe(
+      "No s'ha pogut esborrar el compte. Torna-ho a provar.",
+    );
+  });
+
+  it("cancel·lar amaga la confirmació i n'esborra la contrasenya", async () => {
+    await renderitza();
+    await obreConfirmacio();
+    await camp("contrasenya-esborrat").setValue("La.Meva.2026");
+
+    await wrapper.get(".confirmacio-esborrat .secondary-button").trigger("click");
+    expect(wrapper.find("#contrasenya-esborrat").exists()).toBe(false);
+
+    await obreConfirmacio();
+    expect(camp("contrasenya-esborrat").element.value).toBe("");
+  });
+
+  it.each(["biblioteca", "repartidor"])("%s no hi veu l'opció d'esborrar el compte", async (rol) => {
+    await renderitza({ rol, usuari: { id: 3, nom: "Compte", correu: "compte@example.cat", rol } });
+
+    expect(wrapper.find(".targeta-perill").exists()).toBe(false);
+  });
 });
