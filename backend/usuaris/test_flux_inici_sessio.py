@@ -98,12 +98,16 @@ def test_el_token_del_login_dona_les_dades_i_el_rol(client, crea_compte, rol):
     resposta = me(tokens["access"])
 
     assert resposta.status_code == status.HTTP_200_OK
-    assert resposta.data == {
+    esperat = {
         "id": usuari.id,
         "nom": "Anna Puig",
         "correu": usuari.email,
         "rol": rol,
     }
+    if rol == "usuari":
+        # Des de la US31, el rol usuari també rep l'adreça i el carnet del perfil.
+        esperat |= {"adreca": usuari.address, "num_carnet": usuari.library_card_number}
+    assert resposta.data == esperat
 
 
 def test_el_token_renovat_serveix_per_a_me(client):
