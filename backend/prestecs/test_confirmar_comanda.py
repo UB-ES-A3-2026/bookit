@@ -69,7 +69,12 @@ def llibres(biblioteca):
 
 
 def confirma(client, biblioteca, llibres):
-    return client.post(URL, {"biblioteca": biblioteca, "llibres": llibres}, format="json")
+    # Recollida a la biblioteca: les comandes a domicili es creen pagant (US29).
+    return client.post(
+        URL,
+        {"biblioteca": biblioteca, "llibres": llibres, "tipus_lliurament": "recollida"},
+        format="json",
+    )
 
 
 @pytest.mark.django_db
