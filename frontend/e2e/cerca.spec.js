@@ -225,7 +225,10 @@ test.describe("pàgina de resultats (US4-T8)", () => {
     );
     await page.getByRole("button", { name: "Tornar-ho a provar" }).click();
 
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    // Desapareix l'error; l'avís del llibre sense estoc (US30) també és una alerta.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "No s'ha pogut fer la cerca." }),
+    ).toHaveCount(0);
     await expect(targetes(page)).toHaveCount(2);
   });
 
