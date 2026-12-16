@@ -18,6 +18,8 @@ L'inici de sessió, la renovació del token i la consulta de l'usuari autenticat
 | `PATCH /api/auth/me/` | Rol `usuari` | Canvia el nom, l'adreça o el carnet. |
 | `POST /api/auth/contrasenya/` | Els tres rols | Canvia la contrasenya indicant l'actual. |
 | `POST /api/auth/me/esborrar/` | Rol `usuari` | Esborra el compte, confirmant-ho amb la contrasenya. |
+| `GET /api/auth/me/biblioteca/` | Rol `biblioteca` | Consulta la ubicació de la biblioteca. |
+| `PATCH /api/auth/me/biblioteca/` | Rol `biblioteca` | Canvia el carrer o el número i en recalcula les coordenades. |
 
 Tots requereixen la capçalera `Authorization: Bearer <access>`. Peticions i respostes en JSON
 (`Content-Type: application/json`). Els noms dels camps són els de l'API, en català, com al registre.
@@ -106,6 +108,48 @@ s'ignoren. Canviar l'adreça del perfil no canvia cap adreça de "Les meves adre
 Si dos usuaris demanen el mateix carnet alhora, només un el rep; l'altre rep el 400 de carnet repetit.
 
 Una biblioteca o un repartidor reben **403**. `PUT` no s'admet (**405**): el perfil s'edita camp a camp.
+
+## Ubicació de la biblioteca
+
+`GET /api/auth/me/biblioteca/` i `PATCH /api/auth/me/biblioteca/`
+
+Només per a una biblioteca activa. És l'adreça on els repartidors recullen i tornen els llibres; abans només la
+podia canviar l'administrador.
+
+**200 OK** amb la ubicació:
+
+| Camp | Tipus | Descripció |
+|---|---|---|
+| `nom` | text | Nom de la biblioteca. Només de lectura. |
+| `carrer` | text | Carrer de la biblioteca. |
+| `numero_porta` | text | Número. Pot ser buit. |
+| `latitud`, `longitud` | text decimal o `null` | Coordenades calculades a partir de l'adreça. Només de lectura. |
+
+```json
+{
+  "nom": "Biblioteca Central",
+  "carrer": "Plaça de Catalunya",
+  "numero_porta": "1",
+  "latitud": "41.387000",
+  "longitud": "2.170000"
+}
+```
+
+### Editar la ubicació
+
+`PATCH` amb els camps que canvien. `PUT` no s'admet (**405**). `nom`, `latitud` i `longitud` s'ignoren si arriben.
+
+| Camp | Tipus | Validació |
+|---|---|---|
+| `carrer` | text | No pot ser buit. Màxim 255 caràcters. S'ignoren els espais del voltant. |
+| `numero_porta` | text | Pot ser buit. Màxim 20 caràcters. S'ignoren els espais del voltant. |
+
+Si el carrer o el número canvien, es tornen a calcular les coordenades amb el mateix geocodificador que fa servir
+l'administrador. Si no es troba l'adreça, es desa igualment i la resposta porta `latitud` i `longitud` a `null`:
+el frontend avisa la biblioteca que la revisi. Si no canvia res, les coordenades es mantenen.
+
+**200 OK** amb la ubicació desada, com al `GET`. **400 Bad Request** amb els errors per camp, p. ex.
+`{"carrer": ["Aquest camp és obligatori."]}`. Un usuari o un repartidor reben **403**.
 
 ## Canviar la contrasenya
 
@@ -219,7 +263,8 @@ esborrar el compte. Només s'admet `POST`.
 ## Flux del frontend
 
 1. "El meu perfil" (US31-T6) carrega les dades amb `GET /api/auth/me/`. El correu es mostra però no es pot editar.
-   Les biblioteques i els repartidors només hi veuen el formulari de la contrasenya.
+   Les biblioteques hi veuen el formulari de la ubicació (`GET /api/auth/me/biblioteca/`) i el de la
+   contrasenya; els repartidors, només el de la contrasenya.
 2. En desar el perfil, envia només els camps que han canviat amb `PATCH /api/auth/me/`, mostra els errors al
    costat de cada camp i, si va bé, actualitza el nom de la sessió (es veu a la capçalera).
 3. El canvi de contrasenya envia `POST /api/auth/contrasenya/` i mostra `detail` si va bé o l'error del camp.
@@ -231,7 +276,8 @@ esborrar el compte. Només s'admet `POST`.
 ## Decisions pendents
 
 - **P1. Canviar el correu.** De moment no es pot: és l'identificador per iniciar sessió. Pendent del Product Owner.
-- **P2. Perfil de les biblioteques i els repartidors.** De moment només poden canviar la contrasenya; la resta de
-  les seves dades i l'esborrat els gestiona l'administrador. Pendent del Product Owner.
+- **P2. Perfil de les biblioteques i els repartidors.** Resolta en part: les biblioteques ja poden canviar la
+  ubicació. La resta de les seves dades i l'esborrat, i les dades dels repartidors, els continua gestionant
+  l'administrador. Pendent del Product Owner.
 - **P3. Pagaments pendents.** Quan s'integri el pagament de la US29, caldrà decidir si un pagament pendent també
   impedeix esborrar el compte.
