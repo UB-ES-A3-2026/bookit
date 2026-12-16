@@ -1,10 +1,12 @@
-# Contracte de l'API: estoc i llista d'espera (US5)
+# Contracte de l'API: estoc i llista d'espera (US5 i US30)
 
 Acord entre backend i frontend sobre les biblioteques que tenen estoc d'un
-llibre i sobre apuntar-s'hi i desapuntar-s'hi de la llista d'espera.
+llibre, sobre apuntar-s'hi i desapuntar-s'hi de la llista d'espera, sobre
+consultar-la i sobre l'avís quan el llibre torna a estar disponible.
 
-**Estat**: T3, T4 i T5 estan implementades a la branca actual. Els punts
-indicats com a "[proposat]" o a "Pendent de decisió" encara no estan tancats.
+**Estat**: les tasques T3, T4 i T5 de la US5 i les T1 i T2 de la US30 estan
+implementades. Els punts indicats com a "[proposat]" o a "Pendent de decisió"
+encara no estan tancats.
 
 ## Introducció
 
@@ -25,15 +27,25 @@ Authorization: Bearer <access>
 No apareixen tokens reals en aquesta documentació.
 
 - `GET /api/cataleg/llibres/<id>/biblioteques/` és públic i accepta un usuari opcional.
-- Els endpoints de llista d'espera exigeixen autenticació amb JWT.
+- Els endpoints de llista d'espera exigeixen autenticació amb JWT i només els
+  pot fer servir un usuari amb el rol `usuari` i el compte actiu (US30-T2).
+  Sense token, la resposta és **401**. Una biblioteca, un repartidor o un
+  compte desactivat reben **403** i no es desa ni s'esborra res:
+
+```json
+{
+  "detail": "No té permisos per realitzar aquesta acció."
+}
+```
 
 ## Resum dels endpoints
 
 | Mètode | Ruta | Descripció | Autenticació | Resposta correcta |
 |---|---|---|---|---|
 | `GET` | `/api/cataleg/llibres/<id>/biblioteques/` | Llista les biblioteques actives amb estoc | Opcional | 200 OK |
-| `POST` | `/api/cataleg/llibres/<id>/llista-espera/` | Apunta l'usuari autenticat a la llista | Sí | 201 Created; 200 OK si ja existia |
-| `DELETE` | `/api/cataleg/llibres/<id>/llista-espera/` | Desapunta l'usuari autenticat | Sí | 204 No Content |
+| `POST` | `/api/cataleg/llibres/<id>/llista-espera/` | Apunta l'usuari a la llista | Usuari | 201 Created; 200 OK si ja existia |
+| `DELETE` | `/api/cataleg/llibres/<id>/llista-espera/` | Desapunta l'usuari | Usuari | 204 No Content |
+| `GET` | `/api/cataleg/llista-espera/` | Llista els llibres de la llista d'espera de l'usuari | Usuari | 200 OK |
 
 ## Estat per tasca
 
@@ -42,6 +54,8 @@ No apareixen tokens reals en aquesta documentació.
 | T3 | [implementat] | Model i restricció única d'usuari i llibre. |
 | T4 | [implementat] | Cerca de biblioteques amb estoc i ordenació per distància. |
 | T5 | [implementat] | Apuntar-se i desapuntar-se de la llista d'espera. |
+| US30-T1 | [implementat] | Avís a la llista d'espera quan el llibre torna a estar disponible. |
+| US30-T2 | [implementat] | Consultar la meva llista d'espera i limitar-la als usuaris. |
 
 ## GET: biblioteques amb estoc d'un llibre
 
@@ -273,6 +287,8 @@ Authorization: Bearer <access>
 }
 ```
 
+**403 Forbidden** si el compte no és un usuari actiu (vegeu la introducció).
+
 **404 Not Found** si el llibre no existeix:
 
 ```json
@@ -313,6 +329,8 @@ No retorna cos.
 
 **401 Unauthorized** sense token o amb token invàlid o caducat.
 
+**403 Forbidden** si el compte no és un usuari actiu.
+
 **404 Not Found** si el llibre no existeix:
 
 ```json
@@ -320,6 +338,91 @@ No retorna cos.
   "detail": "No s'ha trobat."
 }
 ```
+
+## GET: la meva llista d'espera (US30)
+
+`GET /api/cataleg/llista-espera/`
+
+### Petició
+
+```text
+Authorization: Bearer <access>
+```
+
+No té cos ni paràmetres.
+
+### Resposta correcta
+
+**200 OK**. Els llibres de la llista d'espera de l'usuari autenticat, del més
+recent al més antic. Sense paginació. Si no està apuntat a cap llibre, retorna
+`[]`. Cada usuari només veu les seves entrades.
+
+```json
+[
+  {
+    "llibre": {
+      "id": 12,
+      "titol": "Solitud",
+      "autor": "Víctor Català",
+      "portada": "https://example.com/portades/solitud.jpg"
+    },
+    "data_alta": "2026-12-15T10:00:00Z"
+  },
+  {
+    "llibre": {
+      "id": 7,
+      "titol": "Mirall trencat",
+      "autor": "Mercè Rodoreda",
+      "portada": ""
+    },
+    "data_alta": "2026-12-12T18:30:00Z"
+  }
+]
+```
+
+`portada` pot ser una cadena buida si el llibre no en té.
+
+Un llibre surt de la llista quan l'usuari en surt amb el `DELETE` o quan rep
+l'avís que torna a estar disponible (vegeu més avall).
+
+### Errors
+
+**401 Unauthorized** sense token o amb token invàlid o caducat.
+
+**403 Forbidden** si el compte no és un usuari actiu.
+
+## Avís quan el llibre torna a estar disponible (US30)
+
+No és un endpoint: és el que passa quan una biblioteca torna a tenir exemplars
+disponibles d'un llibre, és a dir, quan en tenia 0 (o no el tenia al catàleg)
+i en passa a tenir algun. Això passa en tres casos:
+
+- la biblioteca rep una devolució (US9, `POST /api/prestecs/biblioteca/devolucions/<id>/rebuda/`),
+  també si havia tret el llibre del catàleg mentre era en préstec;
+- es cancel·la una comanda que s'havia endut l'últim exemplar
+  (`POST /api/prestecs/comandes/<id>/cancellar/`);
+- la biblioteca afegeix el llibre al seu catàleg amb exemplars
+  (`POST /api/cataleg/biblioteca/llibres/`) o en canvia els exemplars de 0 a
+  algun (`PATCH /api/cataleg/biblioteca/llibres/<id>/exemplars/`).
+
+En aquests casos, i dins de la mateixa operació:
+
+- Cada usuari de la llista d'espera del llibre rep una notificació, en l'ordre
+  en què es va apuntar. Només els usuaris actius amb el rol `usuari`.
+- Els usuaris avisats surten de la llista d'espera d'aquell llibre. La llista
+  d'altres llibres no canvia.
+- La notificació surt a `GET /api/prestecs/notificacions/` amb el camp
+  `llibre` informat i `comanda` i `devolucio` a `null` (vegeu
+  `docs/api-comandes.md`). El text és:
+
+```text
+El llibre "<títol>" ja està disponible a <nom de la biblioteca>. Ja el pots demanar.
+```
+
+Si la biblioteca ja en tenia de disponibles, no s'avisa ningú i la llista no
+canvia. Tampoc s'avisa quan els exemplars passen d'un nombre positiu a un
+altre, ni quan es cancel·la una comanda d'un llibre que la biblioteca ja no
+ofereix.
 
 ## Camps de les respostes
 
@@ -345,11 +448,24 @@ No retorna cos.
 
 El camp d'usuari no forma part de la resposta.
 
+### Llibre de la meva llista d'espera (US30)
+
+| Camp | Tipus | Nul | Només lectura | Descripció |
+|---|---|---|---|---|
+| `llibre.id` | enter | No | Sí | Identificador global del llibre. |
+| `llibre.titol` | text | No | Sí | Títol del llibre. |
+| `llibre.autor` | text | No | Sí | Autor del llibre. |
+| `llibre.portada` | text | No | Sí | URL de la portada; pot ser una cadena buida. |
+| `data_alta` | data i hora ISO 8601 | No | Sí | Moment en què l'usuari s'hi va apuntar. |
+
 ## Missatges literals
 
 - `"Cap biblioteca te aquest llibre en estoc"`
 - `"Afegeix una adreça per continuar"`
 - `"Registrat per ordenar les biblioteques per distància"`
+- `"No té permisos per realitzar aquesta acció."` (403 de la llista d'espera)
+- `El llibre "<títol>" ja està disponible a <biblioteca>. Ja el pots demanar.`
+  (notificació de l'avís)
 
 ## Regles de negoci
 
@@ -367,6 +483,10 @@ El camp d'usuari no forma part de la resposta.
 - [implementat] La restricció única impedeix un duplicat per usuari i llibre.
 - [implementat] La resposta no inclou l'adreça ni les coordenades de l'usuari.
 - [implementat] Els POST i DELETE no validen estoc ni zona de repartiment.
+- [implementat] Només els usuaris actius amb el rol `usuari` es poden apuntar
+  a la llista d'espera, sortir-ne i consultar-la (US30-T2).
+- [implementat] Quan el llibre torna a estar disponible en una biblioteca,
+  s'avisa tothom de la llista i en surten (US30-T1).
 
 ## Pendent de decisió
 
@@ -387,9 +507,8 @@ fora.
 
 ### Saber si l'usuari ja és a la llista
 
-[proposat] No existeix cap endpoint de consulta ni cap camp que indiqui si
-l'usuari autenticat ja està apuntat. Cal una decisió abans d'implementar el
-botó de llista d'espera.
+[implementat] `GET /api/cataleg/llista-espera/` (US30-T2) retorna els llibres
+on l'usuari està apuntat. El `POST` també ho indica: `200 OK` si ja hi era.
 
 ### Estoc disponible
 
@@ -419,7 +538,16 @@ frontend.
 
 ### Notificació quan torna l'estoc
 
-[proposat] No existeix cap lògica de notificació.
+[implementat] Vegeu [Avís quan el llibre torna a estar disponible](#avís-quan-el-llibre-torna-a-estar-disponible-us30).
+
+[proposat] S'avisa tothom de la llista i no es reserva cap exemplar per a qui
+rep l'avís. Totes dues coses estan pendents del Product Owner (issue de la
+US30). L'avís és per llibre, no per biblioteca: l'usuari rep l'avís de la
+primera biblioteca on torna a estar disponible.
+
+[proposat] Les entrades d'abans de la US30-T2 de comptes que no són usuaris
+actius (biblioteques, repartidors o comptes desactivats) ni s'avisen ni
+s'esborren.
 
 ### Retirada del llibre i entrades
 
@@ -446,5 +574,10 @@ entrades. No està decidit si la retirada ha de preservar-les.
 
 ### Estat de la llista d'espera
 
-[proposat] Aquesta API no permet saber si l'usuari ja està apuntat. Cal afegir
-un camp o endpoint per decidir el botó del frontend; no s'ha inventat aquí.
+- Per saber a quins llibres està apuntat l'usuari, el frontend crida
+  `GET /api/cataleg/llista-espera/`.
+- Només s'ha d'oferir la llista d'espera als usuaris amb el rol `usuari` (o
+  sense sessió, per portar-los a iniciar-la). Una biblioteca o un repartidor
+  rebrien 403.
+- Les notificacions de l'avís tenen `llibre` informat i `comanda` a `null`.
+  La capçalera no les ha de mostrar com a notificacions d'una comanda.

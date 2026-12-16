@@ -215,11 +215,12 @@ class EstatPagamentSerializer(serializers.ModelSerializer):
 
 
 class NotificacioSerializer(serializers.ModelSerializer):
-    """Una notificació de l'usuari (US8-T3). És d'una comanda o d'una devolució (US9)."""
+    """Una notificació de l'usuari (US8-T3). És d'una comanda, d'una devolució (US9) o
+    d'un llibre de la llista d'espera que torna a estar disponible (US30)."""
 
     class Meta:
         model = Notificacio
-        fields = ("id", "comanda", "devolucio", "text", "llegida", "creada")
+        fields = ("id", "comanda", "devolucio", "llibre", "text", "llegida", "creada")
 
 
 # Missatges de la devolució (US9).

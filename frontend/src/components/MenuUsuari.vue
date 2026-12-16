@@ -39,6 +39,7 @@ const enllacos = computed(() => {
       { nom: "meves-comandes", text: "Les meves comandes" },
       { nom: "comanda", text: "La meva cistella", comptador: comanda.nombreLlibres },
       { nom: "prestecs", text: "Els meus préstecs" },
+      { nom: "llista-espera", text: "La meva llista d'espera" },
       { nom: "adreces", text: "Les meves adreces" },
       { nom: "perfil", text: "El meu perfil" },
     ];

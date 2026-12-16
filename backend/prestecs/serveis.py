@@ -10,6 +10,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from cataleg.models import ExemplarBiblioteca
+from prestecs.llista_espera import avisa_llista_espera
 from prestecs.models import (
     CanviEstat,
     Comanda,
@@ -377,9 +378,16 @@ def cancella_comanda(comanda):
             ExemplarBiblioteca.objects.select_for_update()
             .filter(biblioteca_id=comanda.biblioteca_id, llibre_id__in=llibres)
             .order_by("llibre_id")
-            .values_list("pk", flat=True)
+            .values_list("pk", "llibre_id", "quantitat")
         )
-        ExemplarBiblioteca.objects.filter(pk__in=exemplars).update(quantitat=F("quantitat") + 1)
+        ExemplarBiblioteca.objects.filter(pk__in=[pk for pk, _, _ in exemplars]).update(
+            quantitat=F("quantitat") + 1
+        )
+        # Els llibres que no tenien cap exemplar tornen a estar disponibles (US30).
+        avisa_llista_espera(
+            comanda.biblioteca,
+            [id_llibre for _, id_llibre, quantitat in exemplars if quantitat == 0],
+        )
 
     # Fora de la transacció: la cancel·lació no depèn que Stripe respongui.
     retorna_pagament_de_la_comanda(comanda)

@@ -12,6 +12,7 @@ import MevesComandesView from "../views/MevesComandesView.vue";
 import PerfilView from "../views/PerfilView.vue";
 import LoginView from "../views/LoginView.vue";
 import PrestecsView from "../views/PrestecsView.vue";
+import LlistaEsperaView from "../views/LlistaEsperaView.vue";
 import RegisterConfirmationView from "../views/RegisterConfirmationView.vue";
 import RegisterView from "../views/RegisterView.vue";
 import RoleHomeView from "../views/RoleHomeView.vue";
@@ -222,6 +223,11 @@ const router = createRouter({
       component: PerfilView,
       meta: { titol: "El meu perfil" },
       beforeEnter: requereixSessio,
+      path: "/llista-espera",
+      name: "llista-espera",
+      component: LlistaEsperaView,
+      meta: { titol: "La meva llista d'espera" },
+      beforeEnter: nomesUsuaris,
     },
   ],
 });

@@ -18,6 +18,9 @@ vi.mock("axios", () => ({
 // Les notificacions tenen els seus tests: aquí no fa falta el client de l'API.
 vi.mock("../services/notificacions.js", () => ({}));
 
+const apuntaLlistaEspera = vi.hoisted(() => vi.fn());
+vi.mock("../services/biblioteques.js", () => ({ apuntaLlistaEspera }));
+
 vi.mock("vue-router", () => ({
   useRoute: () => route,
   useRouter: () => ({ push }),
@@ -128,9 +131,63 @@ describe("pàgina de resultats de la cerca", () => {
       "Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera",
     );
     expect(wrapper.get(".add-button").attributes("disabled")).toBeDefined();
+    useSessioStore().iniciarSessio({ accessToken: "token-de-prova", usuari: { id: 25 }, rol: "usuari" });
+    apuntaLlistaEspera.mockResolvedValue({ status: 201, data: { llibre: 9 } });
     const waitButton = wrapper.get(".wait-button");
     await waitButton.trigger("click");
-    expect(waitButton.text()).toBe("Apuntat a la llista d'espera");
+    await vi.waitFor(() => expect(waitButton.text()).toBe("Apuntat a la llista d'espera"));
+    expect(apuntaLlistaEspera).toHaveBeenCalledWith(9);
+    expect(wrapper.get(".espera-confirmacio").text()).toBe(
+      "T'has apuntat a la llista d'espera d'aquest llibre. T'avisarem quan torni a estar disponible.",
+    );
+  });
+
+  describe("llista d'espera des dels resultats (US30-T5)", () => {
+    beforeEach(() => {
+      axios.get.mockResolvedValue({
+        data: {
+          count: 1,
+          next: null,
+          previous: null,
+          results: [
+            { id: 9, titol: "Solitud", autor: "Víctor Català", disponible: false, portada: "", nombre_valoracions: 0 },
+          ],
+        },
+      });
+    });
+
+    async function cerca() {
+      const wrapper = muntaCerca({ q: "Solitud" });
+      await vi.waitFor(() => expect(wrapper.find(".llibre").exists()).toBe(true));
+      return wrapper;
+    }
+
+    it("sense sessió, porta a iniciar-la i no crida l'API", async () => {
+      const wrapper = await cerca();
+
+      await wrapper.get(".wait-button").trigger("click");
+
+      expect(push).toHaveBeenCalledWith({ name: "inici-sessio" });
+      expect(apuntaLlistaEspera).not.toHaveBeenCalled();
+    });
+
+    it("mostra l'error de l'API", async () => {
+      useSessioStore().iniciarSessio({ accessToken: "token-de-prova", usuari: { id: 25 }, rol: "usuari" });
+      apuntaLlistaEspera.mockRejectedValue({ response: { data: { detail: "No s'ha trobat." } } });
+      const wrapper = await cerca();
+
+      await wrapper.get(".wait-button").trigger("click");
+
+      await vi.waitFor(() => expect(wrapper.get(".espera-error").text()).toBe("No s'ha trobat."));
+      expect(wrapper.get(".wait-button").text()).toBe("Apuntar-me a la llista d'espera");
+    });
+
+    it.each(["biblioteca", "repartidor"])("no ofereix la llista d'espera a un compte amb el rol %s", async (rol) => {
+      useSessioStore().iniciarSessio({ accessToken: "token-de-prova", usuari: { id: 25 }, rol });
+      const wrapper = await cerca();
+
+      expect(wrapper.find(".wait-button").exists()).toBe(false);
+    });
   });
 
   it("enllaça cada resultat amb el detall i hi passa les dades del llibre", async () => {
