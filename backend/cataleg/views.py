@@ -1,6 +1,16 @@
 """Vistes de l'API del mòdul cataleg."""
 
-from django.db.models import Avg, Count, Exists, OuterRef, Q
+from django.db.models import (
+    Avg,
+    BooleanField,
+    Count,
+    Exists,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.pagination import PageNumberPagination
@@ -15,7 +25,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from cataleg.authentication import AutenticacioJWTOpcional
-from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre
+from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre, Valoracio
 from cataleg.permisos import EsBibliotecaActiva
 from cataleg.serializers import (
     BibliotecaAmbEstocSerializer,
@@ -24,9 +34,27 @@ from cataleg.serializers import (
     ExemplarsCatalegSerializer,
     LlibreCatalegSerializer,
     LlibreCercaSerializer,
+    LlibreDetallSerializer,
 )
 from cataleg.serveis import distancia_haversine_km
+from prestecs.models import Prestec
 from usuaris.models import Adreca, Usuari
+
+
+def amb_disponibilitat_i_valoracions(llibres):
+    """Afegeix si hi ha algun exemplar disponible i la mitjana i el nombre de valoracions."""
+    exemplar_disponible = ExemplarBiblioteca.objects.filter(
+        llibre_id=OuterRef("pk"),
+        quantitat__gt=0,
+    )
+    return llibres.annotate(
+        disponible=Exists(exemplar_disponible),
+        mitjana_valoracions_cerca=Avg("valoracions__puntuacio"),
+        nombre_valoracions_cerca=Count(
+            "valoracions",
+            distinct=True,
+        ),
+    )
 
 
 class CercaLlibresPagination(PageNumberPagination):
@@ -46,23 +74,12 @@ class CercaLlibresView(generics.ListAPIView):
         if not cerca:
             return Llibre.objects.none()
 
-        exemplar_disponible = ExemplarBiblioteca.objects.filter(
-            llibre_id=OuterRef("pk"),
-            quantitat__gt=0,
-        )
         return (
-            Llibre.objects.filter(
+            amb_disponibilitat_i_valoracions(Llibre.objects.all())
+            .filter(
                 Q(titol__icontains=cerca)
                 | Q(autor__icontains=cerca)
                 | Q(isbn__icontains=cerca)
-            )
-            .annotate(
-                disponible=Exists(exemplar_disponible),
-                mitjana_valoracions_cerca=Avg("valoracions__puntuacio"),
-                nombre_valoracions_cerca=Count(
-                    "valoracions",
-                    distinct=True,
-                ),
             )
             .order_by("titol", "id")
         )
@@ -251,3 +268,44 @@ class LlistaEsperaLlibreView(APIView):
         ).delete()
 
         return Response(status=HTTP_204_NO_CONTENT)
+
+
+class LlibreDetallView(generics.RetrieveAPIView):
+    """Fitxa pública d'un llibre (US32-T2). Contracte a `docs/api-valoracions.md`.
+
+    Retorna les mateixes dades que la cerca i, si qui la mira ha iniciat sessió,
+    la seva valoració i si pot valorar el llibre. Un token absent o invàlid es
+    tracta com una visita anònima.
+    """
+
+    serializer_class = LlibreDetallSerializer
+    authentication_classes = [AutenticacioJWTOpcional]
+    permission_classes = [AllowAny]
+    lookup_url_kwarg = "id"
+
+    def get_queryset(self):
+        usuari = self.request.user
+        llibres = amb_disponibilitat_i_valoracions(Llibre.objects.all())
+
+        if not (usuari and usuari.is_authenticated):
+            return llibres.annotate(
+                la_meva_valoracio=Value(None, output_field=IntegerField()),
+                pot_valorar=Value(False, output_field=BooleanField()),
+            )
+
+        la_meva = Valoracio.objects.filter(llibre_id=OuterRef("pk"), usuari=usuari)
+        if usuari.is_active and usuari.role == Usuari.Role.USUARI:
+            pot_valorar = Exists(
+                Prestec.objects.filter(
+                    llibre_id=OuterRef("pk"),
+                    usuari=usuari,
+                    data_devolucio__isnull=False,
+                )
+            )
+        else:
+            pot_valorar = Value(False, output_field=BooleanField())
+
+        return llibres.annotate(
+            la_meva_valoracio=Subquery(la_meva.values("puntuacio")[:1]),
+            pot_valorar=pot_valorar,
+        )
