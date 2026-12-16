@@ -11,6 +11,8 @@ const servei = vi.hoisted(() => ({
   editaPerfil: vi.fn(),
   canviaContrasenya: vi.fn(),
   esborraCompte: vi.fn(),
+  obteUbicacioBiblioteca: vi.fn(),
+  editaUbicacioBiblioteca: vi.fn(),
 }));
 
 vi.mock("../services/compte.js", () => servei);
@@ -210,19 +212,148 @@ describe("Canviar la contrasenya", () => {
   });
 });
 
-describe("Perfil d'una biblioteca o un repartidor", () => {
-  it.each(["biblioteca", "repartidor"])(
-    "%s només hi veu el canvi de contrasenya",
-    async (rol) => {
-      await renderitza({ rol, usuari: { id: 3, nom: "Compte", correu: "compte@example.cat", rol } });
+describe("Perfil d'un repartidor", () => {
+  it("només hi veu el canvi de contrasenya", async () => {
+    const rol = "repartidor";
+    await renderitza({ rol, usuari: { id: 3, nom: "Compte", correu: "compte@example.cat", rol } });
 
-      expect(servei.obtePerfil).not.toHaveBeenCalled();
-      expect(wrapper.find("#perfil-nom").exists()).toBe(false);
-      expect(wrapper.find(".account-sidebar").exists()).toBe(false);
-      expect(wrapper.findAll("form")).toHaveLength(1);
-      expect(wrapper.text()).toContain("compte@example.cat");
-    },
-  );
+    expect(servei.obtePerfil).not.toHaveBeenCalled();
+    expect(servei.obteUbicacioBiblioteca).not.toHaveBeenCalled();
+    expect(wrapper.find("#perfil-nom").exists()).toBe(false);
+    expect(wrapper.find("#ubicacio-carrer").exists()).toBe(false);
+    expect(wrapper.find(".account-sidebar").exists()).toBe(false);
+    expect(wrapper.findAll("form")).toHaveLength(1);
+    expect(wrapper.text()).toContain("compte@example.cat");
+  });
+});
+
+describe("Ubicació de la biblioteca", () => {
+  const UBICACIO = {
+    nom: "Biblioteca Central",
+    carrer: "Plaça de Catalunya",
+    numero_porta: "1",
+    latitud: "41.387000",
+    longitud: "2.170000",
+  };
+  const BIBLIOTECA = { id: 3, nom: "Biblioteca Central", correu: "central@example.cat", rol: "biblioteca" };
+  const formulariUbicacio = () => wrapper.findAll("form")[0];
+
+  async function renderitzaBiblioteca() {
+    await renderitza({ rol: "biblioteca", usuari: { ...BIBLIOTECA } });
+  }
+
+  beforeEach(() => {
+    servei.obteUbicacioBiblioteca.mockResolvedValue({ ...UBICACIO });
+  });
+
+  it("carrega la ubicació i manté el canvi de contrasenya", async () => {
+    await renderitzaBiblioteca();
+
+    expect(servei.obtePerfil).not.toHaveBeenCalled();
+    expect(servei.obteUbicacioBiblioteca).toHaveBeenCalledTimes(1);
+    expect(camp("ubicacio-carrer").element.value).toBe("Plaça de Catalunya");
+    expect(camp("ubicacio-numero_porta").element.value).toBe("1");
+    expect(wrapper.findAll("form")).toHaveLength(2);
+    expect(wrapper.find("#contrasenya-actual").exists()).toBe(true);
+    expect(wrapper.find(".targeta-perill").exists()).toBe(false);
+  });
+
+  it("envia només els camps canviats i mostra que s'ha desat", async () => {
+    servei.editaUbicacioBiblioteca.mockResolvedValue({
+      ...UBICACIO,
+      carrer: "Carrer de Sants",
+      latitud: "41.379000",
+      longitud: "2.140000",
+    });
+    await renderitzaBiblioteca();
+
+    await camp("ubicacio-carrer").setValue("  Carrer de Sants ");
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(servei.editaUbicacioBiblioteca).toHaveBeenCalledExactlyOnceWith({
+      carrer: "Carrer de Sants",
+    });
+    expect(camp("ubicacio-carrer").element.value).toBe("Carrer de Sants");
+    expect(wrapper.text()).toContain("Has desat la ubicació de la biblioteca.");
+  });
+
+  it("avisa si l'adreça desada no s'ha trobat al mapa", async () => {
+    servei.editaUbicacioBiblioteca.mockResolvedValue({
+      ...UBICACIO,
+      carrer: "Carrer inventat",
+      latitud: null,
+      longitud: null,
+    });
+    await renderitzaBiblioteca();
+
+    await camp("ubicacio-carrer").setValue("Carrer inventat");
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(formulariUbicacio().get("[role='alert']").text()).toContain(
+      "no l'hem trobat al mapa",
+    );
+    expect(wrapper.text()).not.toContain("Has desat la ubicació de la biblioteca.");
+  });
+
+  it("no envia res si el carrer és buit", async () => {
+    await renderitzaBiblioteca();
+
+    await camp("ubicacio-carrer").setValue("   ");
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(servei.editaUbicacioBiblioteca).not.toHaveBeenCalled();
+    expect(wrapper.get("#error-ubicacio-carrer").text()).toBe("Aquest camp és obligatori.");
+    expect(camp("ubicacio-carrer").attributes("aria-invalid")).toBe("true");
+  });
+
+  it("no fa cap petició si no s'ha canviat res", async () => {
+    await renderitzaBiblioteca();
+
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(servei.editaUbicacioBiblioteca).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("No has canviat cap dada.");
+  });
+
+  it("mostra al costat del camp els errors de l'API", async () => {
+    servei.editaUbicacioBiblioteca.mockRejectedValue(
+      errorApi(400, { numero_porta: ["Massa llarg."] }),
+    );
+    await renderitzaBiblioteca();
+
+    await camp("ubicacio-numero_porta").setValue("123456789012345678901");
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.get("#error-ubicacio-numero_porta").text()).toBe("Massa llarg.");
+  });
+
+  it("mostra un error general si no es pot desar", async () => {
+    servei.editaUbicacioBiblioteca.mockRejectedValue(errorApi(500, {}));
+    await renderitzaBiblioteca();
+
+    await camp("ubicacio-numero_porta").setValue("3");
+    await formulariUbicacio().trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No s'ha pogut desar la ubicació. Torna-ho a provar.");
+  });
+
+  it("permet tornar a carregar la ubicació si falla", async () => {
+    servei.obteUbicacioBiblioteca.mockRejectedValueOnce(errorApi(500, {}));
+    await renderitzaBiblioteca();
+
+    expect(wrapper.text()).toContain("No s'ha pogut carregar la ubicació.");
+    await wrapper.get("[role='alert'] .secondary-button").trigger("click");
+    await flushPromises();
+
+    expect(servei.obteUbicacioBiblioteca).toHaveBeenCalledTimes(2);
+    expect(camp("ubicacio-carrer").element.value).toBe("Plaça de Catalunya");
+  });
 });
 
 describe("Esborrar el compte", () => {

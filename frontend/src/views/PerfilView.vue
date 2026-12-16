@@ -6,20 +6,24 @@ import LayoutRol from "../components/LayoutRol.vue";
 import {
   canviaContrasenya,
   editaPerfil,
+  editaUbicacioBiblioteca,
   esborraCompte,
   obtePerfil,
+  obteUbicacioBiblioteca,
 } from "../services/compte.js";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
 
 // El meu perfil (US31-T6). Contracte a docs/api-compte.md.
 // Els usuaris lectors hi editen les seves dades i canvien la contrasenya; les
-// biblioteques i els repartidors només hi poden canviar la contrasenya.
+// biblioteques hi canvien la ubicació i la contrasenya, i els repartidors només
+// la contrasenya.
 
 const sessio = useSessioStore();
 const comanda = useComandaStore();
 const router = useRouter();
 const esUsuari = computed(() => sessio.rol === "usuari");
+const esBiblioteca = computed(() => sessio.rol === "biblioteca");
 const layout = computed(() => (esUsuari.value ? LayoutCompte : LayoutRol));
 const apartat = computed(() => (esUsuari.value ? "El meu perfil" : "El meu compte"));
 
@@ -39,6 +43,11 @@ const MISSATGES = {
   noCoincideixen: "Les contrasenyes no coincideixen.",
   obligatori: "Aquest camp és obligatori.",
   errorEsborrar: "No s'ha pogut esborrar el compte. Torna-ho a provar.",
+  errorCarregaUbicacio: "No s'ha pogut carregar la ubicació. Torna-ho a provar.",
+  errorDesarUbicacio: "No s'ha pogut desar la ubicació. Torna-ho a provar.",
+  ubicacioDesada: "Has desat la ubicació de la biblioteca.",
+  senseCoordenades:
+    "Hem desat l'adreça, però no l'hem trobat al mapa. Revisa-la perquè els repartidors puguin arribar-hi.",
 };
 
 // Perfil
@@ -120,6 +129,88 @@ async function desaPerfil() {
     }
   } finally {
     desantPerfil.value = false;
+  }
+}
+
+// Ubicació de la biblioteca
+const CAMPS_UBICACIO = ["carrer", "numero_porta"];
+const ubicacio = ref(null);
+const carregantUbicacio = ref(false);
+const errorCarregaUbicacio = ref("");
+const formulariUbicacio = reactive({ carrer: "", numero_porta: "" });
+const errorsUbicacio = reactive({ carrer: "", numero_porta: "" });
+const desantUbicacio = ref(false);
+const avisUbicacio = ref("");
+const alertaUbicacio = ref("");
+const errorUbicacio = ref("");
+
+function ompleUbicacio(dades) {
+  ubicacio.value = dades;
+  for (const camp of CAMPS_UBICACIO) {
+    formulariUbicacio[camp] = dades[camp] ?? "";
+  }
+}
+
+async function carregaUbicacio() {
+  carregantUbicacio.value = true;
+  errorCarregaUbicacio.value = "";
+  try {
+    ompleUbicacio(await obteUbicacioBiblioteca());
+  } catch {
+    errorCarregaUbicacio.value = MISSATGES.errorCarregaUbicacio;
+  } finally {
+    carregantUbicacio.value = false;
+  }
+}
+
+function netejaUbicacio() {
+  avisUbicacio.value = "";
+  alertaUbicacio.value = "";
+  errorUbicacio.value = "";
+  errorsUbicacio.carrer = "";
+  errorsUbicacio.numero_porta = "";
+}
+
+async function desaUbicacio() {
+  netejaUbicacio();
+
+  const canvis = {};
+  for (const camp of CAMPS_UBICACIO) {
+    const valor = formulariUbicacio[camp].trim();
+    if (valor !== (ubicacio.value[camp] ?? "")) {
+      canvis[camp] = valor;
+    }
+  }
+  if (!formulariUbicacio.carrer.trim()) {
+    errorsUbicacio.carrer = MISSATGES.obligatori;
+    return;
+  }
+  if (Object.keys(canvis).length === 0) {
+    avisUbicacio.value = MISSATGES.senseCanvis;
+    return;
+  }
+
+  desantUbicacio.value = true;
+  try {
+    const dades = await editaUbicacioBiblioteca(canvis);
+    ompleUbicacio(dades);
+    if (dades.latitud === null || dades.longitud === null) {
+      alertaUbicacio.value = MISSATGES.senseCoordenades;
+    } else {
+      avisUbicacio.value = MISSATGES.ubicacioDesada;
+    }
+  } catch (error) {
+    const dades = error.response?.status === 400 ? error.response.data : null;
+    const ambCamp = dades && CAMPS_UBICACIO.filter((camp) => dades[camp]);
+    if (ambCamp?.length) {
+      for (const camp of ambCamp) {
+        errorsUbicacio[camp] = primerMissatge(dades[camp]);
+      }
+    } else {
+      errorUbicacio.value = primerMissatge(dades?.detail) || MISSATGES.errorDesarUbicacio;
+    }
+  } finally {
+    desantUbicacio.value = false;
   }
 }
 
@@ -238,6 +329,8 @@ async function confirmaEsborrat() {
 onMounted(() => {
   if (esUsuari.value) {
     carregaPerfil();
+  } else if (esBiblioteca.value) {
+    carregaUbicacio();
   }
 });
 </script>
@@ -291,6 +384,72 @@ onMounted(() => {
           <div class="form-actions">
             <button type="submit" class="primary-button" :disabled="desantPerfil">
               {{ desantPerfil ? "Desant..." : "Desar els canvis" }}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section v-if="esBiblioteca" class="targeta" aria-labelledby="titol-ubicacio">
+        <h2 id="titol-ubicacio">Ubicació de la biblioteca</h2>
+
+        <p v-if="carregantUbicacio" class="estat" role="status">Carregant la ubicació...</p>
+
+        <div v-else-if="errorCarregaUbicacio" class="estat" role="alert">
+          <p>{{ errorCarregaUbicacio }}</p>
+          <button type="button" class="secondary-button" @click="carregaUbicacio">
+            Tornar-ho a provar
+          </button>
+        </div>
+
+        <form v-else-if="ubicacio" novalidate @submit.prevent="desaUbicacio">
+          <p class="ajuda ajuda-formulari">
+            Els repartidors recullen i tornen els llibres en aquesta adreça de {{ ubicacio.nom }}.
+          </p>
+
+          <div class="form-field">
+            <label for="ubicacio-carrer">Carrer</label>
+            <input
+              id="ubicacio-carrer"
+              v-model="formulariUbicacio.carrer"
+              type="text"
+              autocomplete="address-line1"
+              :aria-invalid="errorsUbicacio.carrer ? 'true' : 'false'"
+              :aria-describedby="errorsUbicacio.carrer ? 'error-ubicacio-carrer' : undefined"
+              :disabled="desantUbicacio"
+            />
+            <p v-if="errorsUbicacio.carrer" id="error-ubicacio-carrer" class="field-error">
+              {{ errorsUbicacio.carrer }}
+            </p>
+          </div>
+
+          <div class="form-field">
+            <label for="ubicacio-numero_porta">Número</label>
+            <input
+              id="ubicacio-numero_porta"
+              v-model="formulariUbicacio.numero_porta"
+              type="text"
+              :aria-invalid="errorsUbicacio.numero_porta ? 'true' : 'false'"
+              :aria-describedby="
+                errorsUbicacio.numero_porta ? 'error-ubicacio-numero_porta' : undefined
+              "
+              :disabled="desantUbicacio"
+            />
+            <p
+              v-if="errorsUbicacio.numero_porta"
+              id="error-ubicacio-numero_porta"
+              class="field-error"
+            >
+              {{ errorsUbicacio.numero_porta }}
+            </p>
+          </div>
+
+          <p v-if="errorUbicacio" class="form-error" role="alert">{{ errorUbicacio }}</p>
+          <p v-if="alertaUbicacio" class="form-error" role="alert">{{ alertaUbicacio }}</p>
+          <p v-if="avisUbicacio" class="form-success" role="status">{{ avisUbicacio }}</p>
+
+          <div class="form-actions">
+            <button type="submit" class="primary-button" :disabled="desantUbicacio">
+              {{ desantUbicacio ? "Desant..." : "Desar la ubicació" }}
             </button>
           </div>
         </form>
@@ -488,6 +647,10 @@ onMounted(() => {
   margin: 0.3rem 0 0;
   color: #5d514b;
   font-size: 0.8rem;
+}
+
+.ajuda-formulari {
+  margin: 0 0 1rem;
 }
 
 .field-error {
