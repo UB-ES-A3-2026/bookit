@@ -89,6 +89,7 @@ describe("estructura de les pàgines del compte", () => {
       "Les meves comandes",
       "La meva cistella",
       "Els meus préstecs",
+      "La meva llista d'espera",
       "Adreces de lliurament",
       "Tornar a l'inici",
     ]);
@@ -96,6 +97,7 @@ describe("estructura de les pàgines del compte", () => {
       "/comandes",
       "/comanda",
       "/prestecs",
+      "/llista-espera",
       "/adreces",
       "/",
     ]);
