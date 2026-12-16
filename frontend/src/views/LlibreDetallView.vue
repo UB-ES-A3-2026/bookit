@@ -466,7 +466,8 @@ watch(llibreId, canviaDeLlibre, { immediate: true });
             No hi ha biblioteques amb estoc disponible.
           </p>
 
-          <div v-if="senseEstoc" class="waitlist-section">
+          <!-- Només els usuaris lectors es poden apuntar a la llista d'espera (US30-T2). -->
+          <div v-if="senseEstoc && potDemanar" class="waitlist-section">
             <aside class="waitlist-panel">
               <div class="waitlist-icon" aria-hidden="true">↗</div>
               <div class="waitlist-copy">

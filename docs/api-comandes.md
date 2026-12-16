@@ -386,8 +386,9 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
 | Camp | Tipus | Descripció |
 |---|---|---|
 | `id` | enter | Identificador de la notificació. |
-| `comanda` | enter o `null` | `id` de la comanda a la qual fa referència. `null` si és d'una devolució. |
-| `devolucio` | enter o `null` | `id` de la devolució a la qual fa referència (US9, vegeu `docs/api-prestecs.md`). `null` si és d'una comanda. |
+| `comanda` | enter o `null` | `id` de la comanda a la qual fa referència. `null` si és d'una devolució o d'un llibre. |
+| `devolucio` | enter o `null` | `id` de la devolució a la qual fa referència (US9, vegeu `docs/api-prestecs.md`). `null` si és d'una comanda o d'un llibre. |
+| `llibre` | enter o `null` | `id` del llibre que torna a estar disponible, a les notificacions de la llista d'espera (US30, vegeu `docs/api-us5.md`). `null` si és d'una comanda o d'una devolució. |
 | `text` | text | El text de la notificació (vegeu [Notificacions](#notificacions)). |
 | `llegida` | booleà | Si l'usuari ja l'ha llegida. |
 | `creada` | text | Data i hora en què es va crear (ISO 8601). |
@@ -398,6 +399,7 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
     "id": 31,
     "comanda": 12,
     "devolucio": null,
+    "llibre": null,
     "text": "La teva comanda ja està preparada i aviat sortirà cap a casa teva",
     "llegida": false,
     "creada": "2026-11-17T09:05:00Z"
@@ -406,6 +408,7 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
     "id": 30,
     "comanda": 12,
     "devolucio": null,
+    "llibre": null,
     "text": "La teva comanda s'ha rebut correctament. La biblioteca ja l'està preparant",
     "llegida": true,
     "creada": "2026-11-16T16:20:00Z"
@@ -425,6 +428,21 @@ mostrar quantes n'hi ha de noves a la capçalera, el frontend compta les que ten
     "creada": "2026-11-16T09:05:00Z"
   }
 ]
+```
+
+Cada notificació és d'una sola cosa: una comanda, una devolució o un llibre. Exemple d'una notificació de la llista
+d'espera:
+
+```json
+{
+  "id": 32,
+  "comanda": null,
+  "devolucio": null,
+  "llibre": 12,
+  "text": "El llibre \"Solitud\" ja està disponible a Biblioteca Montbau. Ja el pots demanar.",
+  "llegida": false,
+  "creada": "2026-12-15T11:00:00Z"
+}
 ```
 
 ### Marcar una notificació com a llegida

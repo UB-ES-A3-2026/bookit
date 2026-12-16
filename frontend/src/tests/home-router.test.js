@@ -22,6 +22,8 @@ const routes = [
   // I als préstecs de l'usuari (US19).
   { path: "/prestecs", name: "prestecs", component: { render: () => null } },
   { path: "/perfil", name: "perfil", component: { render: () => null } },
+  // I a la seva llista d'espera (US30).
+  { path: "/llista-espera", name: "llista-espera", component: { render: () => null } },
   // El menú de l'usuari també porta a la cistella.
   { path: "/comanda", name: "comanda", component: { render: () => null } },
 ];
