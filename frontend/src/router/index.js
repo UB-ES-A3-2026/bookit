@@ -3,13 +3,16 @@ import { useSessioStore } from "../stores/sessio.js";
 import AdrecesView from "../views/AdrecesView.vue";
 import AfegirLlibreView from "../views/AfegirLlibreView.vue";
 import ComandesBibliotecaView from "../views/ComandesBibliotecaView.vue";
+import DevolucionsBibliotecaView from "../views/DevolucionsBibliotecaView.vue";
 import CatalegView from "../views/CatalegView.vue";
 import ComandaView from "../views/ComandaView.vue";
 import HomeView from "../views/HomeView.vue";
 import LlibreDetallView from "../views/LlibreDetallView.vue";
 import MevesComandesView from "../views/MevesComandesView.vue";
+import PerfilView from "../views/PerfilView.vue";
 import LoginView from "../views/LoginView.vue";
 import PrestecsView from "../views/PrestecsView.vue";
+import LlistaEsperaView from "../views/LlistaEsperaView.vue";
 import RegisterConfirmationView from "../views/RegisterConfirmationView.vue";
 import RegisterView from "../views/RegisterView.vue";
 import RoleHomeView from "../views/RoleHomeView.vue";
@@ -17,6 +20,8 @@ import FrangesView from "../views/FrangesView.vue";
 import RutaView from "../views/RutaView.vue";
 import SearchView from "../views/SearchView.vue";
 import VerifyLibraryView from "../views/VerifyLibraryView.vue";
+import PaymentResultView from "../views/PaymentResultView.vue";
+import ResetPasswordView from "../views/ResetPasswordView.vue";
 
 // Les franges i la ruta només són per als repartidors.
 export function nomesRepartidors() {
@@ -147,6 +152,13 @@ const router = createRouter({
       beforeEnter: nomesBiblioteques,
     },
     {
+      path: "/biblioteca/devolucions",
+      name: "devolucions-biblioteca",
+      component: DevolucionsBibliotecaView,
+      meta: { titol: "Devolucions pendents" },
+      beforeEnter: nomesBiblioteques,
+    },
+    {
       path: "/cataleg/afegir",
       name: "cataleg-afegir",
       component: AfegirLlibreView,
@@ -167,6 +179,26 @@ const router = createRouter({
       meta: { titol: "Verificació del compte" },
     },
     {
+      path: "/pagament/correcte",
+      name: "pagament-correcte",
+      component: PaymentResultView,
+      meta: { titol: "Pagament completat" },
+      beforeEnter: requereixSessio,
+    },
+    {
+      path: "/pagament/cancellat",
+      name: "pagament-cancellat",
+      component: PaymentResultView,
+      meta: { titol: "Pagament cancel·lat" },
+      beforeEnter: requereixSessio,
+    },
+    {
+      path: "/canviar-contrasenya/:uidb64/:token",
+      name: "restablir-contrasenya",
+      component: ResetPasswordView,
+      meta: { titol: "Crear una contrasenya nova" },
+    },
+    {
       path: "/cerca",
       name: "cerca",
       component: SearchView,
@@ -183,6 +215,20 @@ const router = createRouter({
       name: "prestecs",
       component: PrestecsView,
       meta: { titol: "Els meus préstecs" },
+      beforeEnter: nomesUsuaris,
+    },
+    {
+      path: "/perfil",
+      name: "perfil",
+      component: PerfilView,
+      meta: { titol: "El meu perfil" },
+      beforeEnter: requereixSessio,
+    },
+    {
+      path: "/llista-espera",
+      name: "llista-espera",
+      component: LlistaEsperaView,
+      meta: { titol: "La meva llista d'espera" },
       beforeEnter: nomesUsuaris,
     },
   ],

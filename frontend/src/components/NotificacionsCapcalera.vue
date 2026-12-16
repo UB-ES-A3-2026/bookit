@@ -100,6 +100,16 @@ function commuta() {
   }
 }
 
+function origen(notificacio) {
+  if (notificacio.llibre) {
+    return "Llista d'espera";
+  }
+  if (notificacio.devolucio) {
+    return `Devolució ${notificacio.devolucio}`;
+  }
+  return `Comanda ${notificacio.comanda}`;
+}
+
 function tanca() {
   obert.value = false;
   boto.value?.focus();
@@ -214,7 +224,8 @@ onUnmounted(() => {
           >
             <p class="text">{{ notificacio.text }}</p>
             <p class="detall">
-              Comanda {{ notificacio.comanda }} ·
+              <!-- Una notificació és d'una comanda, d'una devolució (US9) o d'un llibre de la llista d'espera (US30). -->
+              {{ origen(notificacio) }} ·
               {{ formataMoment(notificacio.creada) }}
             </p>
             <button

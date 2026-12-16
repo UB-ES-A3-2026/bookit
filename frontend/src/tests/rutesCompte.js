@@ -8,7 +8,9 @@ export const rutesCompte = [
   { path: "/comandes", name: "meves-comandes", component: buida },
   { path: "/comanda", name: "comanda", component: buida },
   { path: "/prestecs", name: "prestecs", component: buida },
+  { path: "/llista-espera", name: "llista-espera", component: buida },
   { path: "/adreces", name: "adreces", component: buida },
+  { path: "/perfil", name: "perfil", component: buida },
   // L'enllaç principal de la capçalera de les biblioteques i dels repartidors.
   { path: "/cataleg", name: "cataleg", component: buida },
   { path: "/repartidor/ruta", name: "ruta-repartidor", component: buida },

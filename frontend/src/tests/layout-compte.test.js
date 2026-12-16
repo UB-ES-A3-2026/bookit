@@ -89,14 +89,18 @@ describe("estructura de les pàgines del compte", () => {
       "Les meves comandes",
       "La meva cistella",
       "Els meus préstecs",
+      "La meva llista d'espera",
       "Adreces de lliurament",
+      "El meu perfil",
       "Tornar a l'inici",
     ]);
     expect(enllacosBarra().map((enllac) => enllac.attributes("href"))).toEqual([
       "/comandes",
       "/comanda",
       "/prestecs",
+      "/llista-espera",
       "/adreces",
+      "/perfil",
       "/",
     ]);
   });

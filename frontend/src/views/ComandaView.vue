@@ -4,7 +4,13 @@ import { useRouter } from "vue-router";
 import LayoutCompte from "../components/LayoutCompte.vue";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
-import { confirmaComanda, obtenirCostosLliurament } from "../services/prestecs.js";
+import {
+  confirmaComanda,
+  iniciaPagament,
+  obtenirCostosLliurament,
+} from "../services/prestecs.js";
+import { useLlistaEspera } from "../utils/llistaEspera.js";
+import { adrecaPredeterminada } from "../services/adreces.js";
 
 const router = useRouter();
 const comanda = useComandaStore();
@@ -18,11 +24,22 @@ const missatgeEstoc =
 const enviant = ref(false);
 const missatgeError = ref("");
 const idsSenseEstoc = ref([]);
-const apuntatsEspera = ref([]);
+// Llista d'espera dels llibres sense estoc (US30-T5).
+const llistaEspera = useLlistaEspera();
 
 // Tipus de lliurament i cost d'enviament (US7).
 const tipus = ref("domicili");
-const adreca = ref(sessio.usuari?.adreca ?? sessio.usuari?.address ?? "");
+const adrecaPerfil = sessio.usuari?.adreca ?? sessio.usuari?.address ?? "";
+const adreca = ref(adrecaPerfil);
+
+// L'adreça de lliurament surt amb la predeterminada de l'usuari i, si no en
+// té, amb la del perfil (US33). No es toca si l'usuari ja l'ha canviat.
+async function carregaAdrecaPredeterminada() {
+  const predeterminada = await adrecaPredeterminada();
+  if (predeterminada && adreca.value === adrecaPerfil) {
+    adreca.value = predeterminada;
+  }
+}
 const costos = ref({ domicili: "0.00", recollida: "0.00" });
 const carregantCostos = ref(true);
 const costActual = computed(() =>
@@ -83,13 +100,26 @@ async function confirma() {
   idsSenseEstoc.value = [];
 
   try {
-    await confirmaComanda({
+    const dades = {
       biblioteca: [...biblioteques][0],
       llibres: comanda.llibres.map((llibre) => llibre.id),
       tipus_lliurament: tipus.value,
       adreca_lliurament: tipus.value === "domicili" ? adreca.value.trim() : "",
-    });
-    comanda.buidar();
+    };
+
+    if (tipus.value === "recollida") {
+      await confirmaComanda(dades);
+      comanda.buidar();
+      return;
+    }
+
+    const pagament = await iniciaPagament(dades);
+    if (!pagament.url_pagament) {
+      missatgeError.value =
+        "No s'ha pogut iniciar el pagament. Torna-ho a provar.";
+      return;
+    }
+    window.location.assign(pagament.url_pagament);
   } catch (error) {
     const dades = error.response?.data;
     idsSenseEstoc.value = dades?.sense_estoc ?? [];
@@ -104,13 +134,10 @@ async function confirma() {
   }
 }
 
-function apuntaAEspera(llibre) {
-  if (!apuntatsEspera.value.includes(llibre.id)) {
-    apuntatsEspera.value.push(llibre.id);
-  }
-}
-
-onMounted(carregaCostos);
+onMounted(() => {
+  carregaCostos();
+  carregaAdrecaPredeterminada();
+});
 </script>
 
 <template>
@@ -170,15 +197,17 @@ onMounted(carregaCostos);
                   <button
                     type="button"
                     class="wait-button"
-                    :disabled="apuntatsEspera.includes(llibre.id)"
-                    @click="apuntaAEspera(llibre)"
+                    :disabled="llistaEspera.desactivat(llibre.id)"
+                    @click="llistaEspera.apunta(llibre.id)"
                   >
-                    {{
-                      apuntatsEspera.includes(llibre.id)
-                        ? "Apuntat a la llista d'espera"
-                        : "Apuntar-me a la llista d'espera"
-                    }}
+                    {{ llistaEspera.textBoto(llibre.id) }}
                   </button>
+                  <p v-if="llistaEspera.missatges.value[llibre.id]" class="espera-confirmacio" role="status">
+                    {{ llistaEspera.missatges.value[llibre.id] }}
+                  </p>
+                  <p v-if="llistaEspera.errors.value[llibre.id]" class="espera-error" role="alert">
+                    {{ llistaEspera.errors.value[llibre.id] }}
+                  </p>
                 </div>
               </div>
 
@@ -338,6 +367,15 @@ onMounted(carregaCostos);
   color: #68705f;
   border-color: #9da48f;
   cursor: default;
+}
+
+.estoc-error .espera-confirmacio {
+  color: #2f5d2a;
+}
+
+.estoc-error .espera-error {
+  color: #870000;
+  font-weight: 700;
 }
 
 .llista-comanda {

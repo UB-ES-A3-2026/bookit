@@ -1,4 +1,8 @@
-"""Tests de l'endpoint de l'usuari autenticat, `GET /api/auth/me/` (US2-T4)."""
+"""Tests de l'endpoint de l'usuari autenticat, `GET /api/auth/me/` (US2-T4).
+
+Les dades d'un usuari lector inclouen l'adreça i el carnet des de la US31. L'edició
+del perfil amb `PATCH` és a `test_editar_perfil.py`.
+"""
 
 from datetime import timedelta
 
@@ -43,20 +47,26 @@ def test_retorna_les_dades_de_l_usuari_del_token(usuari):
         "nom": "Anna Puig",
         "correu": "anna@example.com",
         "rol": "usuari",
+        "adreca": "C/ Major 1, 08001 Barcelona",
+        "num_carnet": "1234567890",
     }
 
 
 @pytest.mark.parametrize(
-    "rol",
-    [Usuari.Role.USUARI, Usuari.Role.REPARTIDOR, Usuari.Role.BIBLIOTECA],
+    ("rol", "camps"),
+    [
+        (Usuari.Role.USUARI, {"id", "nom", "correu", "rol", "adreca", "num_carnet"}),
+        (Usuari.Role.REPARTIDOR, {"id", "nom", "correu", "rol"}),
+        (Usuari.Role.BIBLIOTECA, {"id", "nom", "correu", "rol"}),
+    ],
 )
-def test_retorna_els_mateixos_camps_per_a_cada_rol(db, rol):
+def test_l_adreca_i_el_carnet_nomes_surten_per_al_rol_usuari(db, rol, camps):
     usuari = crear_usuari(role=rol)
 
     resposta = client_amb_token(AccessToken.for_user(usuari)).get(URL)
 
     assert resposta.status_code == status.HTTP_200_OK
-    assert set(resposta.data) == {"id", "nom", "correu", "rol"}
+    assert set(resposta.data) == camps
     assert resposta.data["rol"] == rol
 
 
@@ -121,7 +131,7 @@ def test_el_token_d_un_compte_esborrat_retorna_401(usuari):
     assert resposta.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-@pytest.mark.parametrize("metode", ["post", "put", "patch", "delete"])
+@pytest.mark.parametrize("metode", ["post", "put", "delete"])
 def test_els_altres_metodes_retornen_405(usuari, metode):
     client = client_amb_token(AccessToken.for_user(usuari))
 

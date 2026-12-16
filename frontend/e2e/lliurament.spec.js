@@ -7,11 +7,18 @@ import { test, expect } from "@playwright/test";
 const URL_COSTOS = "**/api/prestecs/comandes/cost-enviament/";
 const URL_COMANDA = "**/api/prestecs/comandes/";
 const URL_NOTIFICACIONS = "**/api/prestecs/notificacions/";
+const URL_ADRECES = "**/api/usuaris/adreces/";
+const URL_PAGAMENTS = "**/api/prestecs/pagaments/";
+const URL_CHECKOUT = "https://checkout.stripe.com/c/pay/cs_test_e2e";
 
 async function prepararComanda(page) {
   // La capçalera demana les notificacions (US8). Amb el token de prova el backend
   // respondria 401, es tancaria la sessió i la cistella quedaria buida.
   await page.route(URL_NOTIFICACIONS, (ruta) =>
+    ruta.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+  );
+  // La cistella busca l'adreça predeterminada (US33): sense cap, fa servir la del perfil.
+  await page.route(URL_ADRECES, (ruta) =>
     ruta.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
   );
   await page.addInitScript(() => {
@@ -117,17 +124,24 @@ test.describe("tipus de lliurament (US7)", () => {
       "C/ de Provença 123, 08029 Barcelona",
     );
 
-    let cosEnviat;
-    await page.route(URL_COMANDA, async (ruta) => {
-      cosEnviat = ruta.request().postDataJSON();
+    // Des de la US29, el lliurament a domicili primer inicia el pagament de l'enviament,
+    // que rep les mateixes dades que la comanda; la comanda es crea quan Stripe el confirma.
+    await page.route(URL_PAGAMENTS, async (ruta) => {
       await ruta.fulfill({
         status: 201,
         contentType: "application/json",
-        body: JSON.stringify({ id: 12, estat: "rebuda", tipus_lliurament: "domicili", cost_enviament: "2.50" }),
+        body: JSON.stringify({ id: 15, estat: "pendent", url_pagament: URL_CHECKOUT }),
       });
     });
+    await page.route(URL_CHECKOUT, (ruta) =>
+      ruta.fulfill({ status: 200, contentType: "text/html", body: "<h1>Checkout de prova</h1>" }),
+    );
 
+    const peticio = page.waitForRequest(
+      (req) => req.url().endsWith("/api/prestecs/pagaments/") && req.method() === "POST",
+    );
     await page.getByRole("button", { name: "Confirmar comanda", exact: true }).click();
+    const cosEnviat = (await peticio).postDataJSON();
 
     expect(cosEnviat).toEqual({
       biblioteca: 3,

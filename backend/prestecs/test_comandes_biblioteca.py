@@ -230,7 +230,9 @@ def test_una_comanda_confirmada_surt_a_la_llista_de_la_seva_biblioteca(client, b
     usuari.force_authenticate(lector)
 
     confirmada = usuari.post(
-        "/api/prestecs/comandes/", {"biblioteca": biblioteca.pk, "llibres": [llibre.pk]}, format="json"
+        "/api/prestecs/comandes/",
+        {"biblioteca": biblioteca.pk, "llibres": [llibre.pk], "tipus_lliurament": "recollida"},
+        format="json",
     )
 
     assert confirmada.status_code == 201

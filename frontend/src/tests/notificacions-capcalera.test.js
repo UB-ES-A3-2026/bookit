@@ -201,4 +201,51 @@ describe("notificacions de la capçalera", () => {
     await flushPromises();
     expect(wrapper.findAll(".notificacio")).toHaveLength(0);
   });
+
+  it("una notificació de devolució no parla de cap comanda", async () => {
+    servei.llistaNotificacions.mockImplementation(async () => [
+      {
+        id: 40,
+        comanda: null,
+        devolucio: 4,
+        text: "Has cancel·lat la devolució.",
+        llegida: false,
+        creada: "2026-11-17T09:05:00Z",
+      },
+    ]);
+    await renderitza();
+
+    await clica(".notificacions-boto");
+
+    const detall = wrapper.get(".notificacio .detall").text();
+    expect(detall).toContain("Devolució 4");
+    expect(detall).not.toContain("Comanda");
+  });
+
+  it("una notificació de la llista d'espera no parla de cap comanda ni devolució", async () => {
+    servei.llistaNotificacions.mockImplementation(async () => [
+      {
+        id: 41,
+        comanda: null,
+        devolucio: null,
+        llibre: 12,
+        text: 'El llibre "Solitud" ja està disponible a Biblioteca Montbau. Ja el pots demanar.',
+        llegida: false,
+        creada: "2026-12-15T11:00:00Z",
+      },
+    ]);
+    await renderitza();
+
+    await clica(".notificacions-boto");
+
+    const notificacio = wrapper.get(".notificacio");
+    expect(notificacio.get(".text").text()).toBe(
+      'El llibre "Solitud" ja està disponible a Biblioteca Montbau. Ja el pots demanar.',
+    );
+    const detall = notificacio.get(".detall").text();
+    expect(detall).toContain("Llista d'espera");
+    expect(detall).not.toContain("Comanda");
+    expect(detall).not.toContain("null");
+    expect(wrapper.get(".notificacions-boto").text()).toContain("1");
+  });
 });

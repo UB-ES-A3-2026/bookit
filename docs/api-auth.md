@@ -15,6 +15,9 @@ prova a US2-T14. Qualsevol canvi d'aquest document passa per pull request i s'av
 | `POST /api/auth/refresh/` | Pública (cal el token de refresc al cos) | Obté un token d'accés nou. |
 | `GET /api/auth/me/` | `Authorization: Bearer <access>` | Retorna les dades i el rol de l'usuari. |
 
+Editar el perfil (`PATCH /api/auth/me/`), canviar la contrasenya (`POST /api/auth/contrasenya/`) i esborrar el
+compte (`POST /api/auth/me/esborrar/`) són a `docs/api-compte.md` (US31).
+
 Peticions i respostes en JSON (`Content-Type: application/json`). Les peticions amb un altre mètode HTTP reben
 **405 Method Not Allowed**.
 
@@ -24,6 +27,9 @@ Peticions i respostes en JSON (`Content-Type: application/json`). Les peticions 
 |---|---|---|
 | `access` | 15 minuts | Capçalera `Authorization: Bearer <access>` de les peticions autenticades. |
 | `refresh` | 1 dia | Només al cos de `POST /api/auth/refresh/`. |
+
+El registre d'usuari (`POST /api/auth/register/`) també retorna aquests dos tokens (US24, vegeu
+`docs/api-registre.md`).
 
 No hi ha rotació ni llista negra: renovar no canvia el token de refresc i, en acabar-se el dia, cal tornar a
 iniciar sessió. El frontend els desa a `sessionStorage`. Tancar sessió és una acció del frontend, que esborra els
@@ -146,7 +152,7 @@ Requereix la capçalera `Authorization: Bearer <access>`. No té cos.
 
 ### Resposta correcta
 
-**200 OK**. Els mateixos camps per als tres rols.
+**200 OK**. Els tres rols reben aquests camps:
 
 | Camp | Tipus | Descripció |
 |---|---|---|
@@ -155,18 +161,22 @@ Requereix la capçalera `Authorization: Bearer <access>`. No té cos.
 | `correu` | text | Correu electrònic, en minúscules. |
 | `rol` | text | `usuari`, `repartidor` o `biblioteca`. |
 
+Des de la US31, el rol `usuari` també rep `adreca` i `num_carnet`, que es poden editar des de "El meu perfil"
+(`docs/api-compte.md`).
+
 ```json
 {
   "id": 1,
   "nom": "Anna Puig",
   "correu": "anna@example.com",
-  "rol": "usuari"
+  "rol": "usuari",
+  "adreca": "C/ Major 1, 08001 Barcelona",
+  "num_carnet": "1234567890"
 }
 ```
 
-`adreca` i `num_carnet` no s'hi inclouen perquè només tenen sentit per al rol `usuari`: els repartidors i les
-biblioteques tenen l'adreça buida i un carnet generat internament que no s'ha d'exposar. La contrasenya no
-s'inclou mai.
+Els repartidors i les biblioteques no reben `adreca` ni `num_carnet`: tenen l'adreça buida o la de la biblioteca i
+un carnet generat internament que no s'ha d'exposar. La contrasenya no s'inclou mai.
 
 ### Errors
 
@@ -180,6 +190,82 @@ s'inclou mai.
 
 Tampoc aquests textos es mostren a l'usuari. Davant d'un 401, el client HTTP intenta renovar el token i, si no pot,
 tanca la sessió (US2-T10).
+
+## Recuperació de la contrasenya
+
+### Demanar el canvi de contrasenya
+
+`POST /api/auth/contrasenya/oblidada/`
+
+Endpoint públic (`AllowAny`); no requereix autenticació.
+
+#### Petició
+
+| Camp | Tipus | Obligatori | Validació |
+|---|---|---|---|
+| `correu` | text | Sí | Ha de tenir un format de correu vàlid. S'eliminen els espais del voltant i es converteix a minúscules. |
+
+```json
+{
+  "correu": "anna@example.com"
+}
+
+Resposta correcta
+200 OK. Es retorna el mateix codi i missatge si el compte existeix, no existeix o està inactiu. Només s'envia el correu si es troba un compte actiu.
+
+{
+  "detail": "Si el compte existeix i està actiu, rebràs un correu amb les instruccions per canviar la contrasenya."
+}
+
+Aquest comportament evita revelar si un correu està associat a un compte.
+
+Errors
+400 Bad Request. Si falta correu, és buit o no té un format vàlid. Per a un format invàlid:
+
+{
+  "correu": [
+    "Introduïu una adreça de correu electrònic vàlida."
+  ]
+}
+
+Desar la contrasenya nova
+POST /api/auth/contrasenya/restablir/<uidb64>/<token>/
+
+Endpoint públic (AllowAny); no requereix autenticació. uidb64 i token són paràmetres de la ruta inclosos a l'enllaç del correu, no camps del cos de la petició.
+
+Petició
+El cos només accepta contrasenya; no hi ha camp de confirmació.
+
+{
+  "contrasenya": "Nova-contrasenya-segura-82!"
+}
+
+La contrasenya ha de tenir com a mínim 8 caràcters, no ser massa similar a les dades de l'usuari, no ser una contrasenya comuna i no estar formada només per números.
+
+Resposta correcta
+200 OK.
+
+{
+  "detail": "La contrasenya s'ha canviat correctament."
+}
+
+Errors
+400 Bad Request si el uidb64 o el token són invàlids, el token ha caducat o ja s'ha utilitzat:
+
+{
+  "detail": "L'enllaç per canviar la contrasenya no és vàlid o ha caducat."
+}
+
+400 Bad Request si falta la contrasenya o no supera les validacions. Els errors de validació s'agrupen al camp contrasenya. Per exemple:
+
+{
+  "contrasenya": [
+    "Aquesta contrasenya és massa curta. Ha de tenir com a mínim 8 caràcters."
+  ]
+}
+
+Seguretat i cicle de vida del token
+La validesa del token es controla amb PASSWORD_RESET_TIMEOUT, configurat per defecte a 86.400 segons (24 hores) i modificable mitjançant la configuració de l'entorn. El token es valida contra el compte actiu identificat per uidb64. En desar la contrasenya nova, el token queda invalidat automàticament i només es pot utilitzar una vegada.
 
 ## Flux del frontend
 

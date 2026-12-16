@@ -291,10 +291,12 @@ class IniciSessioSerializer(TokenObtainPairSerializer):
 
 
 class UsuariActualSerializer(serializers.ModelSerializer):
-    """Dades de l'usuari autenticat: els mateixos camps per als tres rols.
+    """Dades de l'usuari autenticat.
 
-    No inclou `adreca` ni `num_carnet`: només tenen sentit per al rol `usuari` i
-    el carnet dels altres rols és intern (vegeu `docs/api-auth.md`).
+    Els tres rols reben `id`, `nom`, `correu` i `rol`. Només el rol `usuari` rep
+    també `adreca` i `num_carnet` (US31): el carnet dels altres rols és intern i la
+    seva adreça és la de la biblioteca o la que gestiona l'administrador (vegeu
+    `docs/api-auth.md`).
     """
 
     nom = serializers.CharField(source="name", read_only=True)
@@ -304,6 +306,128 @@ class UsuariActualSerializer(serializers.ModelSerializer):
     class Meta:
         model = Usuari
         fields = ("id", "nom", "correu", "rol")
+
+    def to_representation(self, instance):
+        dades = super().to_representation(instance)
+        if instance.role == Usuari.Role.USUARI:
+            dades["adreca"] = instance.address
+            dades["num_carnet"] = instance.library_card_number
+        return dades
+
+
+def usuari_actiu_bloquejat(usuari):
+    """Torna a llegir `usuari` amb la fila bloquejada fins al final de la transacció.
+
+    Les peticions del compte (US31) llegeixen l'usuari en autenticar el token. Si
+    mentrestant s'ha esborrat el compte (`usuaris/esborrat.py`, que bloqueja la
+    mateixa fila), desar amb les dades d'abans el tornaria a activar. Aquí s'espera
+    que acabi l'esborrat i, si el compte ja no està actiu, es respon 401 com amb el
+    token d'un compte desactivat. Cal cridar-la dins d'una transacció.
+    """
+    actual = Usuari.objects.select_for_update().get(pk=usuari.pk)
+    if not actual.is_active:
+        raise AuthenticationFailed("User is inactive", code="user_inactive")
+    return actual
+
+
+class PerfilUsuariSerializer(serializers.ModelSerializer):
+    """Edició del perfil d'un usuari lector (US31-T1). Contracte a `docs/api-auth.md`.
+
+    Només es poden canviar el nom, l'adreça i el carnet, amb les mateixes regles i
+    els mateixos missatges que al registre. El correu, el rol i l'estat del compte
+    no es poden canviar: si arriben a la petició, s'ignoren. El carnet ha de
+    continuar sent únic, sense comptar el del mateix usuari.
+    """
+
+    nom = serializers.CharField(
+        source="name",
+        max_length=150,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    adreca = serializers.CharField(
+        source="address",
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    num_carnet = serializers.CharField(
+        source="library_card_number",
+        trim_whitespace=False,
+        validators=[
+            RegexValidator(
+                regex=r"\A[0-9]{10}\Z",
+                message="El format d'aquest carnet no és vàlid",
+            ),
+        ],
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    class Meta:
+        model = Usuari
+        fields = ("nom", "adreca", "num_carnet")
+
+    def validate_num_carnet(self, value):
+        altres = Usuari.objects.exclude(pk=self.instance.pk)
+        if altres.filter(library_card_number=value).exists():
+            raise serializers.ValidationError(CARNET_JA_REGISTRAT)
+        return value
+
+    def update(self, instance, validated_data):
+        try:
+            with transaction.atomic():
+                usuari = usuari_actiu_bloquejat(instance)
+                for camp, valor in validated_data.items():
+                    setattr(usuari, camp, valor)
+                # Només es desen els camps del perfil: desar-ho tot tornaria a escriure
+                # el correu, l'estat o la contrasenya que l'usuari tenia en llegir-lo.
+                usuari.save(update_fields=list(validated_data))
+                return usuari
+        except IntegrityError as error:
+            # Dos usuaris poden demanar el mateix carnet alhora i passar tots dos la
+            # comprovació: la base de dades rebutja el segon. Rep el mateix missatge
+            # que si hagués arribat després, en lloc d'un error 500.
+            raise serializers.ValidationError({"num_carnet": [CARNET_JA_REGISTRAT]}) from error
+
+    def to_representation(self, instance):
+        return UsuariActualSerializer(instance).data
+
+
+class UbicacioBibliotecaSerializer(serializers.ModelSerializer):
+    """Ubicació de la biblioteca autenticada. Contracte a `docs/api-compte.md`.
+
+    La biblioteca hi pot canviar el carrer i el número. Si l'adreça canvia, es
+    tornen a calcular les coordenades com fa l'administrador: si no es troben,
+    l'adreça es desa igualment i les coordenades queden buides. El nom i les
+    coordenades no es poden canviar per aquí.
+    """
+
+    nom = serializers.CharField(read_only=True)
+    carrer = serializers.CharField(
+        max_length=255,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    numero_porta = serializers.CharField(max_length=20, allow_blank=True, required=False)
+    latitud = serializers.DecimalField(max_digits=9, decimal_places=6, read_only=True)
+    longitud = serializers.DecimalField(max_digits=9, decimal_places=6, read_only=True)
+
+    class Meta:
+        model = Biblioteca
+        fields = ("nom", "carrer", "numero_porta", "latitud", "longitud")
+
+    def update(self, instance, validated_data):
+        ha_canviat = any(
+            valor != getattr(instance, camp) for camp, valor in validated_data.items()
+        )
+        if not ha_canviat:
+            return instance
+
+        with transaction.atomic():
+            usuari_actiu_bloquejat(instance.usuari)
+            for camp, valor in validated_data.items():
+                setattr(instance, camp, valor)
+            instance.save(update_fields=list(validated_data))
+
+        # Fora de la transacció: la geocodificació és una petició externa lenta.
+        instance.calcula_coordenades()
+        return instance
 
 
 class RenovacioTokenSerializer(TokenRefreshSerializer):
@@ -692,3 +816,116 @@ class AdrecaSerializer(serializers.ModelSerializer):
             instance.save(update_fields=["latitud", "longitud"])
 
         return instance
+
+class ContrasenyaOblidadaSerializer(serializers.Serializer):
+    correu = serializers.EmailField(
+        error_messages={
+            "invalid": CORREU_INVALID,
+            "required": CAMP_OBLIGATORI,
+            "blank": CAMP_OBLIGATORI,
+        },
+    )
+
+    def validate_correu(self, value):
+        return value.strip().lower()
+
+
+def enviar_correu_canvi_contrasenya(usuari):
+    """Envia a l'usuari actiu un enllaç segur per canviar la contrasenya."""
+    uid = urlsafe_base64_encode(force_bytes(usuari.pk))
+    token = default_token_generator.make_token(usuari)
+    enllac = (
+        f"{settings.FRONTEND_URL.rstrip('/')}"
+        f"/canviar-contrasenya/{uid}/{token}"
+    )
+    send_mail(
+        "Canvi de contrasenya del teu compte",
+        (
+            f"Hola {usuari.name},\n\n"
+            "Has demanat canviar la contrasenya del teu compte. "
+            "Segueix aquest enllaç per continuar:\n"
+            f"{enllac}\n\n"
+            "Aquest enllaç té una validesa limitada. "
+            "Si no has demanat aquest canvi, ignora aquest missatge."
+        ),
+        settings.DEFAULT_FROM_EMAIL,
+        [usuari.email],
+    )
+
+class RestablirContrasenyaSerializer(serializers.Serializer):
+    contrasenya = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages=ERRORS_OBLIGATORI,
+    )
+
+    def validate_contrasenya(self, value):
+        try:
+            validate_password(value, user=self.context["usuari"])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                missatges_contrasenya(error)
+            ) from error
+        return value
+
+
+CONTRASENYA_ACTUAL_INCORRECTA = "La contrasenya actual no és correcta."
+
+
+class CanviContrasenyaSerializer(serializers.Serializer):
+    """Canvi de contrasenya amb la sessió iniciada (US31-T2). Contracte a `docs/api-auth.md`.
+
+    Serveix per als tres rols. Cal la contrasenya actual, i la nova ha de passar els
+    mateixos validadors que al registre, amb els mateixos missatges en català.
+    Cap de les dues no es retorna mai.
+    """
+
+    contrasenya_actual = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+    contrasenya_nova = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    def validate_contrasenya_actual(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError(CONTRASENYA_ACTUAL_INCORRECTA)
+        return value
+
+    def validate(self, attrs):
+        try:
+            validate_password(attrs["contrasenya_nova"], user=self.context["request"].user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(
+                {"contrasenya_nova": missatges_contrasenya(error)}
+            ) from error
+        return attrs
+
+    def save(self):
+        with transaction.atomic():
+            usuari = usuari_actiu_bloquejat(self.context["request"].user)
+            usuari.set_password(self.validated_data["contrasenya_nova"])
+            usuari.save(update_fields=["password"])
+            return usuari
+
+
+CONTRASENYA_INCORRECTA = "La contrasenya no és correcta."
+
+
+class EsborrarCompteSerializer(serializers.Serializer):
+    """Confirmació per esborrar el compte (US31-T3): la contrasenya de l'usuari."""
+
+    contrasenya = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={"blank": CAMP_OBLIGATORI, "required": CAMP_OBLIGATORI},
+    )
+
+    def validate_contrasenya(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError(CONTRASENYA_INCORRECTA)
+        return value

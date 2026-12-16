@@ -47,9 +47,19 @@ const seccions = computed(() => [
     icona: ["M5 4h14v16l-7-4-7 4z"],
   },
   {
+    nom: "llista-espera",
+    text: "La meva llista d'espera",
+    icona: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
+  },
+  {
     nom: "adreces",
     text: "Adreces de lliurament",
     icona: ["M3.5 10.5 12 3l8.5 7.5", "M6 9v11h12V9", "M9.5 20v-6h5v6"],
+  },
+  {
+    nom: "perfil",
+    text: "El meu perfil",
+    icona: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 20a8 8 0 0 1 16 0"],
   },
 ]);
 

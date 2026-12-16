@@ -1,4 +1,8 @@
-"""Tests del tipus de lliurament i del cost d'enviament de la comanda (US7-T1)."""
+"""Tests del tipus de lliurament i del cost d'enviament de la comanda (US7-T1).
+
+Des de la US29, una comanda a domicili només es crea pagant l'enviament: aquests
+tests la demanen amb la fixture `paga_comanda`, que fa tot el camí del pagament.
+"""
 
 from decimal import Decimal
 
@@ -57,13 +61,15 @@ def confirma(client, biblioteca, llibre, **dades):
 
 @pytest.mark.django_db
 @override_settings(COST_ENVIAMENT_DOMICILI=Decimal("2.50"))
-def test_a_domicili_es_porta_a_l_adreca_indicada_i_te_cost(client, biblioteca, llibre):
-    resposta = confirma(
-        client, biblioteca, llibre, tipus_lliurament="domicili", adreca_lliurament="Pg. de Gràcia 5, Barcelona"
+def test_a_domicili_es_porta_a_l_adreca_indicada_i_te_cost(client, biblioteca, llibre, paga_comanda):
+    dades = paga_comanda(
+        client,
+        biblioteca=biblioteca.pk,
+        llibres=[llibre.pk],
+        tipus_lliurament="domicili",
+        adreca_lliurament="Pg. de Gràcia 5, Barcelona",
     )
 
-    assert resposta.status_code == 201
-    dades = resposta.json()
     assert dades["tipus_lliurament"] == "domicili"
     assert dades["adreca_lliurament"] == "Pg. de Gràcia 5, Barcelona"
     assert dades["cost_enviament"] == "2.50"
@@ -84,21 +90,19 @@ def test_la_recollida_es_gratuita_i_no_porta_adreca(client, biblioteca, llibre):
 
 @pytest.mark.django_db
 @override_settings(COST_ENVIAMENT_DOMICILI=Decimal("2.50"))
-def test_per_defecte_es_a_domicili_amb_l_adreca_del_perfil(client, biblioteca, llibre):
-    resposta = confirma(client, biblioteca, llibre)
+def test_per_defecte_es_a_domicili_amb_l_adreca_del_perfil(client, biblioteca, llibre, paga_comanda):
+    dades = paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk])
 
-    assert resposta.status_code == 201
-    dades = resposta.json()
     assert dades["tipus_lliurament"] == "domicili"
     assert dades["adreca_lliurament"] == "C/ de la Muntanya 12, Barcelona"
     assert dades["cost_enviament"] == "2.50"
 
 
 @pytest.mark.django_db
-def test_una_adreca_buida_fa_servir_la_del_perfil(client, biblioteca, llibre):
-    resposta = confirma(client, biblioteca, llibre, adreca_lliurament="   ")
+def test_una_adreca_buida_fa_servir_la_del_perfil(client, biblioteca, llibre, paga_comanda):
+    dades = paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk], adreca_lliurament="   ")
 
-    assert resposta.json()["adreca_lliurament"] == "C/ de la Muntanya 12, Barcelona"
+    assert dades["adreca_lliurament"] == "C/ de la Muntanya 12, Barcelona"
 
 
 @pytest.mark.django_db
@@ -173,18 +177,19 @@ def test_una_biblioteca_no_pot_consultar_el_cost_d_enviament(biblioteca):
 
 
 @pytest.mark.django_db
-def test_una_adreca_null_fa_servir_la_del_perfil(client, biblioteca, llibre):
-    resposta = confirma(client, biblioteca, llibre, adreca_lliurament=None)
+def test_una_adreca_null_fa_servir_la_del_perfil(client, biblioteca, llibre, paga_comanda):
+    dades = paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk], adreca_lliurament=None)
 
-    assert resposta.status_code == 201
-    assert resposta.json()["adreca_lliurament"] == "C/ de la Muntanya 12, Barcelona"
+    assert dades["adreca_lliurament"] == "C/ de la Muntanya 12, Barcelona"
 
 
 @pytest.mark.django_db
-def test_l_adreca_es_desa_sense_espais_als_extrems(client, biblioteca, llibre):
-    resposta = confirma(client, biblioteca, llibre, adreca_lliurament="  Pg. de Gràcia 5, Barcelona  ")
+def test_l_adreca_es_desa_sense_espais_als_extrems(client, biblioteca, llibre, paga_comanda):
+    dades = paga_comanda(
+        client, biblioteca=biblioteca.pk, llibres=[llibre.pk], adreca_lliurament="  Pg. de Gràcia 5, Barcelona  "
+    )
 
-    assert resposta.json()["adreca_lliurament"] == "Pg. de Gràcia 5, Barcelona"
+    assert dades["adreca_lliurament"] == "Pg. de Gràcia 5, Barcelona"
 
 
 @pytest.mark.django_db
@@ -199,8 +204,21 @@ def test_la_resposta_coincideix_amb_el_que_es_desa(client, biblioteca, llibre):
 
 @pytest.mark.django_db
 @override_settings(COST_ENVIAMENT_DOMICILI=Decimal("3.5"))
-def test_el_cost_sempre_surt_amb_dos_decimals(client, biblioteca, llibre):
-    assert confirma(client, biblioteca, llibre).json()["cost_enviament"] == "3.50"
+def test_el_cost_sempre_surt_amb_dos_decimals(client, biblioteca, llibre, paga_comanda):
+    assert paga_comanda(client, biblioteca=biblioteca.pk, llibres=[llibre.pk])["cost_enviament"] == "3.50"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("dades", [{}, {"tipus_lliurament": "domicili"}], ids=["per-defecte", "domicili"])
+def test_una_comanda_a_domicili_no_es_crea_sense_pagar(client, biblioteca, llibre, dades):
+    resposta = confirma(client, biblioteca, llibre, **dades)
+
+    assert resposta.status_code == 400
+    assert resposta.json() == {
+        "tipus_lliurament": ["Per demanar una comanda a domicili, primer has de pagar l'enviament."]
+    }
+    assert not Comanda.objects.exists()
+    assert ExemplarBiblioteca.objects.get(llibre=llibre).quantitat == 3
 
 
 @pytest.mark.django_db
