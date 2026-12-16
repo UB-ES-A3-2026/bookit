@@ -7,8 +7,10 @@ import RutaView from "../views/RutaView.vue";
 // US13-T5: botons per marcar una parada com a completada o fallida.
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
+  llistaRutaDema: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
 }));
 
 vi.mock("../services/ruta.js", () => servei);
@@ -653,4 +655,3 @@ describe("parades de devolucions", () => {
     expect(servei.completaParada).toHaveBeenCalledWith(30);
   });
 });
-
