@@ -7,6 +7,7 @@ import {
   completaParada,
   fallaParada,
   llistaRutaAvui,
+  llistaRutaDema,
   obteRecorregutRutaAvui,
 } from "../services/ruta.js";
 
@@ -31,7 +32,17 @@ const ESTATS_DEVOLUCIO = {
   recollida: "Recollida",
 };
 
+// Dies que es poden consultar (US25). La ruta de demà només es pot consultar.
+const DIES = {
+  avui: { boto: "Avui", nom: "d'avui", carrega: llistaRutaAvui, senseParades: "Avui no tens cap parada." },
+  dema: { boto: "Demà", nom: "de demà", carrega: llistaRutaDema, senseParades: "Demà no tens cap parada." },
+};
+
 const router = useRouter();
+
+const dia = ref("avui");
+const esAvui = computed(() => dia.value === "avui");
+const nomDia = computed(() => DIES[dia.value].nom);
 
 const parades = ref([]);
 const carregant = ref(true);
@@ -253,13 +264,25 @@ async function confirmaFallida(parada) {
   }
 }
 
+// Si es canvia de dia abans que arribi la resposta, la resposta antiga es
+// descarta perquè no es barregin les parades de dos dies.
+let peticioRuta = 0;
+
 async function carregaRuta() {
+  const peticio = ++peticioRuta;
+  const diaPeticio = dia.value;
   carregant.value = true;
   error.value = "";
 
   try {
-    parades.value = await llistaRutaAvui();
+    const resultat = await DIES[diaPeticio].carrega();
+    if (peticio === peticioRuta) {
+      parades.value = resultat;
+    }
   } catch (errorPeticio) {
+    if (peticio !== peticioRuta) {
+      return;
+    }
     const estat = errorPeticio.response?.status;
     // Només els repartidors validats tenen ruta.
     if (estat === 403) {
@@ -268,14 +291,33 @@ async function carregaRuta() {
     }
     error.value =
       estat === 409
-        ? "La teva ruta d'avui té dades inconsistents. Avisa l'equip de bookit."
+        ? `La teva ruta ${DIES[diaPeticio].nom} té dades inconsistents. Avisa l'equip de bookit.`
         : "No s'ha pogut carregar la teva ruta. Torna-ho a provar més tard.";
   } finally {
-    carregant.value = false;
+    if (peticio === peticioRuta) {
+      carregant.value = false;
+    }
   }
-  if (!error.value) {
+  if (!error.value && diaPeticio === "avui") {
     await carregaRecorregut();
+  } else if (diaPeticio !== "avui") {
+    recorregut.value = undefined;
   }
+}
+
+function canviaDia(nouDia) {
+  if (nouDia === dia.value) {
+    return;
+  }
+  dia.value = nouDia;
+  peticioRecorregut += 1;
+  recorregut.value = undefined;
+  // Els missatges i els formularis de les accions són de la ruta d'avui.
+  tancaFallida();
+  missatge.value = "";
+  errorsParada.value = {};
+  parades.value = [];
+  carregaRuta();
 }
 
 onMounted(carregaRuta);
@@ -287,12 +329,26 @@ onMounted(carregaRuta);
 
     <section class="ruta-content">
       <p class="eyebrow">Espai de repartidor</p>
-      <h1>La meva ruta d'avui</h1>
+      <h1>La meva ruta {{ nomDia }}</h1>
       <p class="description">
         Les parades del dia en l'ordre en què les has de fer. Cada comanda es
         recull a la biblioteca abans de lliurar-la, i cada devolució es recull a
         casa de l'usuari abans de portar-la a la biblioteca.
       </p>
+
+      <div class="selector-dia" role="group" aria-label="Dia de la ruta">
+        <button
+          v-for="(opcio, clau) in DIES"
+          :key="clau"
+          type="button"
+          class="opcio-dia"
+          :class="{ 'opcio-dia-activa': dia === clau }"
+          :aria-pressed="dia === clau ? 'true' : 'false'"
+          @click="canviaDia(clau)"
+        >
+          {{ opcio.boto }}
+        </button>
+      </div>
 
       <p v-if="carregant" class="estat" role="status">Carregant la ruta...</p>
 
@@ -304,14 +360,21 @@ onMounted(carregaRuta);
       </div>
 
       <p v-else-if="parades.length === 0" class="estat">
-        Avui no tens cap parada.
+        {{ DIES[dia].senseParades }}
       </p>
 
       <template v-else>
+        <p v-if="!esAvui" class="nota-dema" role="note">
+          La ruta de demà és només per consultar: podràs marcar les parades
+          demà. L'ordre encara pot canviar si s'assignen o es cancel·len
+          comandes o devolucions.
+        </p>
+
         <MapaParades
           :parades="paradesEnOrdre"
           :lloc-de="llocParada"
           :tipus="TIPUS"
+          :etiqueta="`Mapa amb les parades de la ruta ${nomDia}`"
           :recorregut="recorregut"
           :nom-de="textTipus"
         />
@@ -319,7 +382,7 @@ onMounted(carregaRuta);
         <p class="resum">{{ textParades(parades.length) }}</p>
         <p v-if="missatge" class="missatge-exit" role="status">{{ missatge }}</p>
 
-        <ol class="llista-parades" aria-label="Parades de la ruta d'avui">
+        <ol class="llista-parades" :aria-label="`Parades de la ruta ${nomDia}`">
           <li
             v-for="parada in paradesEnOrdre"
             :key="parada.id"
@@ -347,14 +410,14 @@ onMounted(carregaRuta);
               </ul>
 
               <p
-                v-if="estaPendent(parada) && esperaRecollida(parada)"
+                v-if="esAvui && estaPendent(parada) && esperaRecollida(parada)"
                 :id="`espera-recollida-${parada.id}`"
                 class="avis-recollida"
               >
                 {{ textEsperaRecollida(parada) }}
               </p>
 
-              <div v-if="estaPendent(parada)" class="accions-parada">
+              <div v-if="esAvui && estaPendent(parada)" class="accions-parada">
                 <div v-if="paradaFallant !== parada.id" class="botons-parada">
                   <button
                     type="button"
@@ -419,7 +482,7 @@ onMounted(carregaRuta);
               </div>
 
               <p
-                v-else
+                v-else-if="!estaPendent(parada)"
                 class="estat-parada"
                 :class="`estat-parada-${parada.estat_parada}`"
               >
@@ -474,6 +537,50 @@ h1 {
   margin: 0.75rem 0 2rem;
   color: #4d4541;
   line-height: 1.6;
+}
+
+.selector-dia {
+  display: inline-flex;
+  margin: 0 0 1.5rem;
+  padding: 0.25rem;
+  border: 1px solid #dfd1bd;
+  border-radius: 999px;
+  background: #fffdf8;
+}
+
+.opcio-dia {
+  min-width: 5.5rem;
+  padding: 0.5rem 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  color: #4d4541;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.opcio-dia:hover,
+.opcio-dia:focus-visible {
+  color: #241914;
+  background: #f5ecdc;
+}
+
+.opcio-dia-activa,
+.opcio-dia-activa:hover,
+.opcio-dia-activa:focus-visible {
+  color: #fff;
+  background: #980000;
+}
+
+.nota-dema {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #d7c7ae;
+  border-radius: 0.55rem;
+  color: #4d4541;
+  background: #fffdf8;
+  font-size: 0.95rem;
 }
 
 .estat {

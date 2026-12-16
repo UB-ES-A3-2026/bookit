@@ -19,6 +19,8 @@ const props = defineProps({
   llocDe: { type: Function, required: true },
   // Noms dels tipus de parada ("Recollida", "Lliurament").
   tipus: { type: Object, required: true },
+  // Nom accessible del mapa; canvia quan es mostra la ruta de demà (US25).
+  etiqueta: { type: String, default: "Mapa amb les parades de la ruta d'avui" },
   // Recorregut pels carrers (US23): `{ geometria, distancia_m, durada_s }`.
   // `undefined` mentre es carrega i `null` si no se n'ha pogut obtenir cap.
   recorregut: { type: Object, default: undefined },
@@ -232,7 +234,7 @@ onBeforeUnmount(destrueixMapa);
       class="mapa"
       data-testid="mapa-parades"
       role="region"
-      aria-label="Mapa amb les parades de la ruta d'avui"
+      :aria-label="etiqueta"
     ></div>
     <p v-if="resumRecorregut" class="resum-recorregut" data-testid="resum-recorregut">
       <span v-if="resumRecorregut.distancia">

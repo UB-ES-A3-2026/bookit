@@ -7,6 +7,7 @@ import RutaView from "../views/RutaView.vue";
 // US23-T6: la pantalla de la ruta amb recorregut, sense recorregut i amb l'avís.
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
+  llistaRutaDema: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
   obteRecorregutRutaAvui: vi.fn(),

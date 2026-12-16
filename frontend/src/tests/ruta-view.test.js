@@ -9,6 +9,7 @@ import RutaView from "../views/RutaView.vue";
 
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
+  llistaRutaDema: vi.fn(),
   obteRecorregutRutaAvui: vi.fn(),
 }));
 
@@ -305,6 +306,72 @@ describe("mapa de la ruta (US12-T7)", () => {
     await renderitza();
 
     expect(wrapper.find(".mapa-parades").exists()).toBe(false);
+  });
+});
+
+describe("selector de ruta d'avui o de demà (US25-T4)", () => {
+  const opcions = () => wrapper.findAll(".opcio-dia");
+  const opcio = (text) => opcions().find((element) => element.text() === text);
+  const pendent = (parada) => ({ ...parada, estat_parada: "pendent" });
+
+  it("comença a la ruta d'avui amb el botó Avui marcat", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ruta);
+    await renderitza();
+
+    expect(opcions().map((element) => element.text())).toEqual(["Avui", "Demà"]);
+    expect(opcio("Avui").attributes("aria-pressed")).toBe("true");
+    expect(opcio("Demà").attributes("aria-pressed")).toBe("false");
+    expect(wrapper.find("h1").text()).toBe("La meva ruta d'avui");
+    expect(servei.llistaRutaDema).not.toHaveBeenCalled();
+  });
+
+  it("mostra la ruta de demà sense botons de completar ni de fallar", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ruta.map(pendent));
+    servei.llistaRutaDema.mockResolvedValue([pendent(recollida(30, 1, 40)), pendent(lliurament(31, 2, 40))]);
+    await renderitza();
+    expect(wrapper.find(".boto-completada").exists()).toBe(true);
+    const cridesRecorregut = servei.obteRecorregutRutaAvui.mock.calls.length;
+
+    await opcio("Demà").trigger("click");
+    await flushPromises();
+
+    expect(servei.llistaRutaDema).toHaveBeenCalledTimes(1);
+    expect(servei.obteRecorregutRutaAvui).toHaveBeenCalledTimes(cridesRecorregut);
+    expect(wrapper.find("h1").text()).toBe("La meva ruta de demà");
+    expect(opcio("Demà").attributes("aria-pressed")).toBe("true");
+    expect(parades()).toHaveLength(2);
+    expect(wrapper.find(".boto-completada").exists()).toBe(false);
+    expect(wrapper.find(".boto-fallida").exists()).toBe(false);
+    expect(wrapper.find(".avis-recollida").exists()).toBe(false);
+    expect(wrapper.find(".nota-dema").text()).toContain("només per consultar");
+  });
+
+  it("avisa quan demà no hi ha parades", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ruta);
+    servei.llistaRutaDema.mockResolvedValue([]);
+    await renderitza();
+
+    await opcio("Demà").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Demà no tens cap parada.");
+  });
+
+  it("en tornar a Avui torna a carregar la ruta d'avui amb els botons", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ruta.map(pendent));
+    servei.llistaRutaDema.mockResolvedValue([pendent(recollida(30, 1, 40))]);
+    await renderitza();
+
+    await opcio("Demà").trigger("click");
+    await flushPromises();
+    await opcio("Avui").trigger("click");
+    await flushPromises();
+
+    expect(servei.llistaRutaAvui).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("h1").text()).toBe("La meva ruta d'avui");
+    expect(parades()).toHaveLength(4);
+    expect(wrapper.find(".boto-completada").exists()).toBe(true);
+    expect(wrapper.find(".nota-dema").exists()).toBe(false);
   });
 });
 
