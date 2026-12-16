@@ -51,6 +51,11 @@ const seccions = computed(() => [
     text: "Adreces de lliurament",
     icona: ["M3.5 10.5 12 3l8.5 7.5", "M6 9v11h12V9", "M9.5 20v-6h5v6"],
   },
+  {
+    nom: "perfil",
+    text: "El meu perfil",
+    icona: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 20a8 8 0 0 1 16 0"],
+  },
 ]);
 
 </script>

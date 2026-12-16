@@ -40,6 +40,7 @@ const enllacos = computed(() => {
       { nom: "comanda", text: "La meva cistella", comptador: comanda.nombreLlibres },
       { nom: "prestecs", text: "Els meus préstecs" },
       { nom: "adreces", text: "Les meves adreces" },
+      { nom: "perfil", text: "El meu perfil" },
     ];
   }
   if (sessio.rol === "biblioteca") {
@@ -48,6 +49,7 @@ const enllacos = computed(() => {
       { nom: "cataleg-afegir", text: "Afegir un llibre" },
       { nom: "comandes-biblioteca", text: "Comandes pendents" },
       { nom: "devolucions-biblioteca", text: "Devolucions pendents" },
+      { nom: "perfil", text: "El meu compte" },
     ];
   }
   if (sessio.rol === "repartidor") {
@@ -55,6 +57,7 @@ const enllacos = computed(() => {
       { nom: "espai-repartidor", text: "Espai del repartidor" },
       { nom: "ruta-repartidor", text: "La meva ruta d'avui" },
       { nom: "franges-repartidor", text: "Franges de disponibilitat" },
+      { nom: "perfil", text: "El meu compte" },
     ];
   }
   return [];
