@@ -2,7 +2,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from cataleg.models import Llibre
-from prestecs.models import Comanda, Devolucio, Notificacio, Prestec
+from prestecs.models import Comanda, Devolucio, Notificacio, Pagament, Prestec
 from usuaris.models import Usuari
 
 # Missatges del contracte (docs/api-comandes.md). Els del límit i l'estoc són
@@ -16,6 +16,7 @@ LIMIT_SUPERAT = "Has superat el límit de llibres per aquesta comanda, elimina u
 SENSE_ESTOC = "Aquest llibre no te estoc en aquest moment. Pots apuntar-te a la llista d'espera"
 TIPUS_LLIURAMENT_INVALID = "Tria lliurament a domicili o recollida a la biblioteca."
 ADRECA_OBLIGATORIA = "Indica l'adreça de lliurament."
+RECOLLIDA_SENSE_PAGAMENT = "Les comandes de recollida a la biblioteca no tenen cap pagament."
 
 ERRORS_OBLIGATORI = {"required": CAMP_OBLIGATORI, "null": CAMP_OBLIGATORI}
 
@@ -177,6 +178,40 @@ class ConfirmacioComandaSerializer(serializers.Serializer):
             raise serializers.ValidationError({"adreca_lliurament": [ADRECA_OBLIGATORIA]})
         dades["adreca_lliurament"] = adreca.strip()
         return dades
+
+
+class IniciPagamentSerializer(ConfirmacioComandaSerializer):
+    """Dades per pagar una comanda a domicili (US29-T2).
+
+    Són les mateixes que per confirmar-la. Les comandes de recollida no es paguen.
+    L'import no s'accepta de la petició: el calcula el backend.
+    """
+
+    def validate_tipus_lliurament(self, tipus):
+        if tipus == Comanda.TipusLliurament.RECOLLIDA:
+            raise serializers.ValidationError(RECOLLIDA_SENSE_PAGAMENT)
+        return tipus
+
+
+class PagamentSerializer(serializers.ModelSerializer):
+    """Pagament acabat de crear, amb l'adreça de Stripe on l'usuari ha de pagar."""
+
+    url_pagament = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Pagament
+        fields = ("id", "estat", "cost_enviament", "url_pagament")
+
+    def get_url_pagament(self, pagament):
+        return self.context["url_pagament"]
+
+
+class EstatPagamentSerializer(serializers.ModelSerializer):
+    """Estat d'un pagament, perquè el frontend mostri com ha acabat (US29-T3)."""
+
+    class Meta:
+        model = Pagament
+        fields = ("id", "estat", "cost_enviament", "motiu", "comanda")
 
 
 class NotificacioSerializer(serializers.ModelSerializer):

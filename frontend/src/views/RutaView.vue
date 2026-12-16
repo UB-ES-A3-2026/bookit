@@ -77,14 +77,31 @@ function esDevolucio(parada) {
 // En una comanda la recollida es fa a la biblioteca i el lliurament a casa de
 // l'usuari; en una devolució és al revés. Per això el lloc surt de l'adreça: si
 // porta la biblioteca, és la biblioteca, i si no, l'adreça de l'usuari.
+function esABiblioteca(parada) {
+  return esDevolucio(parada) ? parada.tipus === "lliurament" : parada.tipus === "recollida";
+}
+
 function llocParada(parada) {
-  const esBiblioteca = esDevolucio(parada)
-    ? parada.tipus === "lliurament"
-    : parada.tipus === "recollida";
-  if (esBiblioteca) {
+  if (esABiblioteca(parada)) {
     return parada.adreca?.biblioteca?.nom ?? "Biblioteca no disponible";
   }
   return parada.adreca?.text || "Adreça no disponible";
+}
+
+// Una coordenada vàlida és un número finit; l'API la pot enviar com a número
+// o com a text, i `null` quan no se'n té.
+function esCoordenada(valor) {
+  return valor !== null && valor !== undefined && valor !== "" && Number.isFinite(Number(valor));
+}
+
+// Una parada a la biblioteca es situa al mapa al punt de la biblioteca (US28):
+// la recollida d'una comanda o el lliurament d'una devolució (US9). Si la
+// biblioteca no té coordenades, la parada no hi surt i a la llista s'avisa.
+function recollidaSenseUbicacio(parada) {
+  return (
+    esABiblioteca(parada) &&
+    !(esCoordenada(parada.adreca?.latitud) && esCoordenada(parada.adreca?.longitud))
+  );
 }
 
 function textOrigen(parada) {
@@ -401,6 +418,13 @@ onMounted(carregaRuta);
               </div>
 
               <p class="lloc">{{ llocParada(parada) }}</p>
+              <p
+                v-if="recollidaSenseUbicacio(parada)"
+                class="avis-sense-ubicacio"
+                role="note"
+              >
+                Aquesta biblioteca no surt al mapa perquè no en tenim la ubicació.
+              </p>
 
               <ul class="llibres" :aria-label="`Llibres de la parada ${parada.ordre}`">
                 <li v-for="llibre in parada.llibres" :key="llibre.id">
@@ -699,6 +723,16 @@ h1 {
   margin: 0.5rem 0 0.75rem;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.avis-sense-ubicacio {
+  margin: -0.25rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e6d3a8;
+  border-radius: 0.55rem;
+  color: #5c4a1f;
+  background: #fbf3df;
+  font-size: 0.9rem;
 }
 
 .llibres {

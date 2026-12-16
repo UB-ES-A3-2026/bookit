@@ -10,6 +10,16 @@ export async function confirmaComanda(dades) {
   return resposta.data;
 }
 
+export async function iniciaPagament(dades) {
+  const resposta = await api.post("/prestecs/pagaments/", dades);
+  return resposta.data;
+}
+
+export async function consultarPagament(id) {
+  const resposta = await api.get(`/prestecs/pagaments/${id}/`);
+  return resposta.data;
+}
+
 export async function llistaPrestecs() {
   const resposta = await api.get("/prestecs/prestecs/");
   return resposta.data;

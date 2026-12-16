@@ -1,6 +1,17 @@
 """Vistes de l'API del mòdul cataleg."""
 
-from django.db.models import Avg, Count, Exists, OuterRef, Q
+from django.db import transaction
+from django.db.models import (
+    Avg,
+    BooleanField,
+    Count,
+    Exists,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.pagination import PageNumberPagination
@@ -10,12 +21,13 @@ from rest_framework.status import (
     HTTP_200_OK,
     HTTP_201_CREATED,
     HTTP_204_NO_CONTENT,
+    HTTP_403_FORBIDDEN,
 )
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from cataleg.authentication import AutenticacioJWTOpcional
-from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre
+from cataleg.models import ExemplarBiblioteca, LlistaEspera, Llibre, Valoracio
 from cataleg.permisos import EsBibliotecaActiva
 from cataleg.serializers import (
     MevaLlistaEsperaSerializer,
@@ -25,10 +37,29 @@ from cataleg.serializers import (
     ExemplarsCatalegSerializer,
     LlibreCatalegSerializer,
     LlibreCercaSerializer,
+    LlibreDetallSerializer,
+    ValoracioSerializer,
 )
 from cataleg.serveis import distancia_haversine_km
+from prestecs.models import Prestec
 from prestecs.permisos import EsUsuariActiu
 from usuaris.models import Adreca, Usuari
+
+
+def amb_disponibilitat_i_valoracions(llibres):
+    """Afegeix si hi ha algun exemplar disponible i la mitjana i el nombre de valoracions."""
+    exemplar_disponible = ExemplarBiblioteca.objects.filter(
+        llibre_id=OuterRef("pk"),
+        quantitat__gt=0,
+    )
+    return llibres.annotate(
+        disponible=Exists(exemplar_disponible),
+        mitjana_valoracions_cerca=Avg("valoracions__puntuacio"),
+        nombre_valoracions_cerca=Count(
+            "valoracions",
+            distinct=True,
+        ),
+    )
 
 
 class CercaLlibresPagination(PageNumberPagination):
@@ -46,9 +77,9 @@ class CercaLlibresView(generics.ListAPIView):
     pagination_class = CercaLlibresPagination
 
     def get_queryset(self):
+        # Sense `q` es llista tot el catàleg, paginat.
         cerca = self.request.query_params.get("q", "").strip()
         llibres = Llibre.objects.all()
-
         if cerca:
             llibres = llibres.filter(
                 Q(titol__icontains=cerca)
@@ -56,21 +87,7 @@ class CercaLlibresView(generics.ListAPIView):
                 | Q(isbn__icontains=cerca)
             )
 
-        exemplar_disponible = ExemplarBiblioteca.objects.filter(
-            llibre_id=OuterRef("pk"),
-            quantitat__gt=0,
-        )
-        return (
-            llibres.annotate(
-                disponible=Exists(exemplar_disponible),
-                mitjana_valoracions_cerca=Avg("valoracions__puntuacio"),
-                nombre_valoracions_cerca=Count(
-                    "valoracions",
-                    distinct=True,
-                ),
-            )
-            .order_by("titol", "id")
-        )
+        return amb_disponibilitat_i_valoracions(llibres).order_by("titol", "id")
 
 
 class CatalegBibliotecaView(generics.ListCreateAPIView):
@@ -262,6 +279,91 @@ class LlistaEsperaLlibreView(APIView):
         ).delete()
 
         return Response(status=HTTP_204_NO_CONTENT)
+
+
+NOMES_LLIBRES_TORNATS = "Només pots valorar els llibres que has tingut en préstec i ja has tornat."
+
+
+class ValoracioLlibreView(APIView):
+    """Valoració de l'usuari d'un llibre (US32-T1). Contracte a `docs/api-valoracions.md`.
+
+    PUT crea la valoració (201) o la canvia (200), i només si l'usuari ha tingut
+    el llibre en préstec i ja l'ha tornat. DELETE la treu (204), també si no n'hi
+    havia cap. Només per a usuaris lectors amb el compte actiu.
+    """
+
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [EsUsuariActiu]
+
+    def put(self, request, id):
+        llibre = get_object_or_404(Llibre, pk=id)
+
+        ha_tornat = Prestec.objects.filter(
+            usuari=request.user,
+            llibre=llibre,
+            data_devolucio__isnull=False,
+        ).exists()
+        if not ha_tornat:
+            return Response({"detail": NOMES_LLIBRES_TORNATS}, status=HTTP_403_FORBIDDEN)
+
+        serializer = ValoracioSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            valoracio, creada = Valoracio.objects.update_or_create(
+                usuari=request.user,
+                llibre=llibre,
+                defaults={"puntuacio": serializer.validated_data["puntuacio"]},
+            )
+
+        estat = HTTP_201_CREATED if creada else HTTP_200_OK
+        return Response(ValoracioSerializer(valoracio).data, status=estat)
+
+    def delete(self, request, id):
+        llibre = get_object_or_404(Llibre, pk=id)
+        Valoracio.objects.filter(usuari=request.user, llibre=llibre).delete()
+        return Response(status=HTTP_204_NO_CONTENT)
+
+
+class LlibreDetallView(generics.RetrieveAPIView):
+    """Fitxa pública d'un llibre (US32-T2). Contracte a `docs/api-valoracions.md`.
+
+    Retorna les mateixes dades que la cerca i, si qui la mira ha iniciat sessió,
+    la seva valoració i si pot valorar el llibre. Un token absent o invàlid es
+    tracta com una visita anònima.
+    """
+
+    serializer_class = LlibreDetallSerializer
+    authentication_classes = [AutenticacioJWTOpcional]
+    permission_classes = [AllowAny]
+    lookup_url_kwarg = "id"
+
+    def get_queryset(self):
+        usuari = self.request.user
+        llibres = amb_disponibilitat_i_valoracions(Llibre.objects.all())
+
+        if not (usuari and usuari.is_authenticated):
+            return llibres.annotate(
+                la_meva_valoracio=Value(None, output_field=IntegerField()),
+                pot_valorar=Value(False, output_field=BooleanField()),
+            )
+
+        la_meva = Valoracio.objects.filter(llibre_id=OuterRef("pk"), usuari=usuari)
+        if usuari.is_active and usuari.role == Usuari.Role.USUARI:
+            pot_valorar = Exists(
+                Prestec.objects.filter(
+                    llibre_id=OuterRef("pk"),
+                    usuari=usuari,
+                    data_devolucio__isnull=False,
+                )
+            )
+        else:
+            pot_valorar = Value(False, output_field=BooleanField())
+
+        return llibres.annotate(
+            la_meva_valoracio=Subquery(la_meva.values("puntuacio")[:1]),
+            pot_valorar=pot_valorar,
+        )
 
 
 class MevaLlistaEsperaView(generics.ListAPIView):

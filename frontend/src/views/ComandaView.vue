@@ -4,7 +4,11 @@ import { useRouter } from "vue-router";
 import LayoutCompte from "../components/LayoutCompte.vue";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
-import { confirmaComanda, obtenirCostosLliurament } from "../services/prestecs.js";
+import {
+  confirmaComanda,
+  iniciaPagament,
+  obtenirCostosLliurament,
+} from "../services/prestecs.js";
 import { useLlistaEspera } from "../utils/llistaEspera.js";
 
 const router = useRouter();
@@ -85,13 +89,26 @@ async function confirma() {
   idsSenseEstoc.value = [];
 
   try {
-    await confirmaComanda({
+    const dades = {
       biblioteca: [...biblioteques][0],
       llibres: comanda.llibres.map((llibre) => llibre.id),
       tipus_lliurament: tipus.value,
       adreca_lliurament: tipus.value === "domicili" ? adreca.value.trim() : "",
-    });
-    comanda.buidar();
+    };
+
+    if (tipus.value === "recollida") {
+      await confirmaComanda(dades);
+      comanda.buidar();
+      return;
+    }
+
+    const pagament = await iniciaPagament(dades);
+    if (!pagament.url_pagament) {
+      missatgeError.value =
+        "No s'ha pogut iniciar el pagament. Torna-ho a provar.";
+      return;
+    }
+    window.location.assign(pagament.url_pagament);
   } catch (error) {
     const dades = error.response?.data;
     idsSenseEstoc.value = dades?.sense_estoc ?? [];

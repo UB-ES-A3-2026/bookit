@@ -7,6 +7,7 @@ import logoImage from "../assets/bookit-logo.jpg";
 import { useComandaStore } from "../stores/comanda.js";
 import { useSessioStore } from "../stores/sessio.js";
 import { useLlistaEspera } from "../utils/llistaEspera.js";
+import { textValoracions } from "../utils/valoracions.js";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -33,20 +34,6 @@ const potApuntarSe = computed(() => !sessio.autenticat || sessio.rol === "usuari
 const textTotal = computed(() =>
   total.value === 1 ? "1 resultat" : `${total.value} resultats`,
 );
-
-function textValoracions(llibre) {
-  if (!llibre.nombre_valoracions) {
-    return "Sense valoracions";
-  }
-  const mitjana = llibre.mitjana_valoracions.toLocaleString("ca", {
-    maximumFractionDigits: 1,
-  });
-  const valoracions =
-    llibre.nombre_valoracions === 1
-      ? "1 valoració"
-      : `${llibre.nombre_valoracions} valoracions`;
-  return `${mitjana} de 5 · ${valoracions}`;
-}
 
 async function cerca() {
   resultats.value = [];
