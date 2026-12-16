@@ -8,6 +8,7 @@ import {
   fallaParada,
   llistaRutaAvui,
   llistaRutaDema,
+  obteRecorregutRutaAvui,
 } from "../services/ruta.js";
 
 const TIPUS = { recollida: "Recollida", lliurament: "Lliurament" };
@@ -46,6 +47,9 @@ const nomDia = computed(() => DIES[dia.value].nom);
 const parades = ref([]);
 const carregant = ref(true);
 const error = ref("");
+// Recorregut pels carrers (US23): `undefined` mentre es carrega i `null` si
+// no n'hi ha. Si falla, el mapa mostra les parades amb un avís.
+const recorregut = ref(undefined);
 
 // Estat de les accions sobre les parades (US13-T5).
 const enviant = ref(null);
@@ -161,6 +165,30 @@ async function recarregaRuta() {
     parades.value = await llistaRutaAvui();
   } catch {
     // Es manté la llista actual; el missatge de l'acció ja s'ha mostrat.
+    return;
+  }
+  await carregaRecorregut();
+}
+
+// Un error del recorregut no impedeix fer servir la ruta. Si mentrestant s'ha
+// demanat un recorregut més nou, la resposta antiga es descarta.
+let peticioRecorregut = 0;
+
+async function carregaRecorregut() {
+  const peticio = ++peticioRecorregut;
+  if (parades.value.length === 0) {
+    recorregut.value = null;
+    return;
+  }
+  recorregut.value = undefined;
+  let resultat;
+  try {
+    resultat = (await obteRecorregutRutaAvui()) ?? null;
+  } catch {
+    resultat = null;
+  }
+  if (peticio === peticioRecorregut) {
+    recorregut.value = resultat;
   }
 }
 
@@ -270,6 +298,11 @@ async function carregaRuta() {
       carregant.value = false;
     }
   }
+  if (!error.value && diaPeticio === "avui") {
+    await carregaRecorregut();
+  } else if (diaPeticio !== "avui") {
+    recorregut.value = undefined;
+  }
 }
 
 function canviaDia(nouDia) {
@@ -277,6 +310,8 @@ function canviaDia(nouDia) {
     return;
   }
   dia.value = nouDia;
+  peticioRecorregut += 1;
+  recorregut.value = undefined;
   // Els missatges i els formularis de les accions són de la ruta d'avui.
   tancaFallida();
   missatge.value = "";
@@ -340,6 +375,7 @@ onMounted(carregaRuta);
           :lloc-de="llocParada"
           :tipus="TIPUS"
           :etiqueta="`Mapa amb les parades de la ruta ${nomDia}`"
+          :recorregut="recorregut"
           :nom-de="textTipus"
         />
 

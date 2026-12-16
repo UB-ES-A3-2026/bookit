@@ -8,6 +8,7 @@ import RutaView from "../views/RutaView.vue";
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
   llistaRutaDema: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
 }));

@@ -10,6 +10,7 @@ const servei = vi.hoisted(() => ({
   llistaRutaDema: vi.fn(),
   completaParada: vi.fn(),
   fallaParada: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
 }));
 
 vi.mock("../services/ruta.js", () => servei);

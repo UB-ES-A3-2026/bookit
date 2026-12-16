@@ -9,6 +9,7 @@ devolucions](#parades-de-devolucions-us9)).
 
 - `[implementat]` la consulta de la ruta del dia (US12-T3);
 - `[implementat]` la consulta de la ruta del dia següent (US25-T1);
+- `[implementat]` la consulta del recorregut pels carrers (US23-T2);
 - `[implementat]` la consulta i substitució de les franges del repartidor (US14-T2);
 - `[implementat]` les parades de les devolucions amb recollida a casa (US9-T3);
 - `[proposat]` els endpoints per consultar i actualitzar parades (US13);
@@ -50,6 +51,7 @@ pendent, rebutjat o desactivat, rep `403`.
 |---|---|---|---|---|
 | `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/` | Ruta i parades del dia del repartidor autenticat | Repartidor validat |
 | `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-dema/` | Ruta i parades de l'endemà, només per consultar | Repartidor validat |
+| `[implementat]` | `GET` | `/api/prestecs/repartidor/ruta-avui/recorregut/` | Geometria, distància i durada estimada de la ruta d'avui | Repartidor validat |
 | `[implementat]` | `GET` | `/api/usuaris/repartidor/franges/` | Consulta les franges setmanals del repartidor | Repartidor validat |
 | `[implementat]` | `PUT` | `/api/usuaris/repartidor/franges/` | Substitueix totes les franges setmanals del repartidor | Repartidor validat |
 | `[proposat]` | `GET` | `/api/prestecs/repartidor/parades/<id>/` | Detall d'una parada pròpia | Repartidor validat |
@@ -124,125 +126,32 @@ part del contracte i no permeten seleccionar un altre repartidor.
 
 ### Resposta correcta
 
-**200 OK**.
-
-Retorna una llista plana sense paginació. Les parades estan ordenades pel camp
-`ordre` calculat per US12-T2 i desat a la base de dades.
-
-Les parades d'una comanda que l'usuari ha cancel·lat (US20) no hi surten. En
-consultar la ruta, les que encara estaven pendents es marquen com a
-`cancellada` (US13-T11). Si es prova de completar-ne una, es retorna el 409 de
-parada en estat final.
-
-Si no existeix una ruta creada per al repartidor i la data local actual, retorna
-una llista buida:
+**200 OK** quan el servei calcula el recorregut:
 
 ```json
-[]
+{
+  "geometria": [
+    [2.173404, 41.385064],
+    [2.174355, 41.403629]
+  ],
+  "distancia_m": 1250.5,
+  "durada_s": 420
+}
 ```
 
-Exemple amb dues parades d'una mateixa comanda:
+### Sense recorregut
+
+Si no hi ha ruta per avui, queden menys de dues parades amb coordenades vàlides
+o el servei de routing no es pot utilitzar o retorna una resposta invàlida,
+l'endpoint retorna **200 OK** amb:
 
 ```json
-[
-  {
-    "id": 18,
-    "ordre": 1,
-    "tipus": "recollida",
-    "comanda": 12,
-    "estat": "preparada",
-    "estat_parada": "pendent",
-    "motiu": "",
-    "llibres": [
-      {
-        "id": 7,
-        "titol": "La plaça del Diamant",
-        "autor": "Mercè Rodoreda",
-        "portada": ""
-      }
-    ],
-    "adreca": {
-      "biblioteca": {
-        "id": 3,
-        "nom": "Biblioteca Central"
-      },
-      "text": null,
-      "latitud": 41.385064,
-      "longitud": 2.173404
-    }
-  },
-  {
-    "id": 19,
-    "ordre": 2,
-    "tipus": "lliurament",
-    "comanda": 12,
-    "estat": "preparada",
-    "estat_parada": "pendent",
-    "motiu": "",
-    "llibres": [
-      {
-        "id": 7,
-        "titol": "La plaça del Diamant",
-        "autor": "Mercè Rodoreda",
-        "portada": ""
-      }
-    ],
-    "adreca": {
-      "biblioteca": null,
-      "text": "C/ Major 1",
-      "latitud": 41.403629,
-      "longitud": 2.174355
-    }
-  }
-]
+{
+  "geometria": null,
+  "distancia_m": null,
+  "durada_s": null
+}
 ```
-
-### Camps d'una parada
-
-| Camp | Tipus | Nul | Només lectura | Descripció |
-|---|---|---|---|---|
-| `id` | enter | No | Sí | Identificador de la parada. |
-| `ordre` | enter | No | Sí | Posició calculada dins de la ruta, començant per `1`. |
-| `tipus` | text | No | Sí | `recollida` o `lliurament`. |
-| `comanda` | enter o `null` | Sí | Sí | Identificador de la comanda associada. `null` si la parada és d'una devolució. |
-| `devolucio` | enter o `null` | Sí | Sí | Identificador de la devolució associada (US9). `null` si la parada és d'una comanda. |
-| `estat` | text | No | Sí | Estat actual de la comanda o, en una parada de devolució, de la devolució (`programada`, `recollida`, `rebuda` o `cancellada`). |
-| `estat_parada` | text | No | Sí | Estat de la parada: `pendent`, `completada`, `fallida` o `cancellada`. |
-| `motiu` | text | No | Sí | Motiu d'una parada fallida; text buit en els altres casos. |
-| `llibres` | llista | No | Sí | Llibres de la comanda o de la devolució: `id`, `titol`, `autor` i `portada`. |
-| `adreca` | objecte | No | Sí | Ubicació de la parada i dades de biblioteca quan correspon. |
-
-### Camps de `adreca`
-
-| Camp | Tipus | Nul | Només lectura | Descripció |
-|---|---|---|---|---|
-| `biblioteca` | objecte o `null` | Sí | Sí | Identificador i nom de la biblioteca quan la parada és a la biblioteca: la recollida d'una comanda o el lliurament d'una devolució. |
-| `text` | text o `null` | Sí | Sí | Adreça textual quan la parada és a casa de l'usuari. Lliurament d'una comanda: `Comanda.adreca_lliurament` o, si és buida (comandes antigues), `Usuari.address`. Recollida d'una devolució: `Devolucio.adreca_recollida`. |
-| `latitud` | número o `null` | Sí | Sí | Latitud de la parada en graus decimals. A la biblioteca: `Biblioteca.latitud`. A casa de l'usuari: `Comanda.latitud_lliurament` o `Devolucio.latitud_recollida`. `null` si no se sap (US12-T13). |
-| `longitud` | número o `null` | Sí | Sí | Longitud de la parada, amb el mateix origen que `latitud`. |
-
-La separació entre recollida i lliurament és explícita:
-
-- una recollida porta `biblioteca` i `text = null`;
-- un lliurament porta `biblioteca = null` i `text` amb la direcció de l'usuari.
-
-En una recollida no s'exposen camps personals de la biblioteca més enllà de
-`id` i `nom`.
-
-### Ordenació i precedència
-
-La ruta usa el camp `ordre` desat per US12-T2. Per a una mateixa comanda o
-devolució, `recollida.ordre < lliurament.ordre`.
-
-El desempat secundari implementat a US12-T2 és:
-
-1. l'hora de la franja: `hora_inici_lliurament` de la comanda o
-   `hora_inici_recollida` de la devolució;
-2. identificador de comanda o de devolució;
-3. identificador de parada.
-
-No s'ha acordat que aquest desempat sigui el resultat definitiu per proximitat
-o zones geogràfiques.
 
 ### Errors
 
@@ -262,14 +171,16 @@ o zones geogràfiques.
 }
 ```
 
-**409 Conflict** si les parades contenen dades incoherents i el càlcul no pot
-generar una seqüència vàlida:
+**409 Conflict** si les dades de les parades són incoherents i no es pot
+calcular un ordre vàlid:
 
 ```json
 {
   "detail": "La ruta conté dades inconsistents."
 }
 ```
+
+
 
 ## Consultar la ruta del dia següent (US25)
 
@@ -302,6 +213,8 @@ com estaven:
 L'endemà, aquestes mateixes parades surten a `ruta-avui` i ja es poden marcar.
 L'ordre pot canviar respecte del que es veia el dia abans si mentrestant s'han
 assignat o cancel·lat comandes o devolucions, perquè es torna a calcular en cada consulta.
+
+
 
 ## Parades de devolucions (US9)
 
@@ -765,3 +678,51 @@ ha cap comanda assignada per a l'endemà.
 Les franges són setmanals i no tenen camps de capacitat o disponibilitat
 concreta. La durada de cada lliurament és configurada per
 `DURADA_LLIURAMENT_MINUTS`.
+
+## Servei de càlcul de rutes (US23-T1)
+
+**Proposta pendent de ratificació de l'equip i del Product Owner.** El servei
+recomanat per a la primera versió és l'API allotjada d'OpenRouteService (ORS).
+La decisió assumeix el volum inicial reduït del projecte; les quotes i
+condicions s'han de tornar a comprovar abans de desplegar.
+
+| Servei | Clau i límits públics | Perfils i adequació |
+|---|---|---|
+| OpenRouteService allotjat | Requereix clau. Pla Standard gratuït: 2.000 peticions de Directions al dia i 40 per minut; màxim 50 punts per ruta. | Inclou `cycling-regular` i `driving-car`, que cobreixen bici i cotxe. No ofereix perfil específic de moto. |
+| Servidor públic OSRM de FOSSGIS | No requereix clau. Màxim una petició per segon; ús raonable, sense garanties d'uptime, latència ni actualització de dades, i amb accés revocable. | Perfils públics de cotxe, bicicleta i a peu; no hi ha perfil específic de moto. És útil per provar, no com a dependència de producció. |
+| GraphHopper Directions API | Requereix clau. Pla gratuït: 500 crèdits al dia i fins a 5 ubicacions per petició; ús no comercial i sense garanties del pla gratuït. | Té perfils com `car` i `bike`, però el límit de punts és més restrictiu per a una ruta amb moltes parades. |
+
+ORS és el millor equilibri per a l'MVP: és un servei gestionat, retorna una
+geometria de ruta i les seves dades de distància i durada es poden representar
+sobre el mapa Leaflet existent sense canviar la capa base de l'ICGC. El límit
+de 50 punts és suficient per a una ruta inicial i evita el límit de cinc
+ubicacions del pla gratuït de GraphHopper. Les quotes diàries no són
+directament comparables perquè GraphHopper les expressa en crèdits, no en
+peticions. En canvi, fer servir el servidor demo d'OSRM en producció
+introduiria una dependència sense garanties; allotjar OSRM propi evitaria
+aquesta limitació però afegiria manteniment de dades i infraestructura que ara
+no tenim.
+
+Perfils proposats per a T2:
+
+- `bici` → `cycling-regular`;
+- `cotxe` → `driving-car`;
+- `moto` → pendent de decisió del Product Owner: ORS no té perfil de moto. No
+  s'ha de presentar `driving-car` com una ruta de moto equivalent sense acord.
+
+La clau es llegeix només al backend des de `OPENROUTESERVICE_API_KEY` (a
+`.env` en local i com a secret del Render Web Service en desplegament). No
+s'ha d'enviar al navegador ni posar en una variable `VITE_`. Si l'API no
+respon o supera la quota, T2 ha de mantenir les parades i mostrar l'avís
+previst a la US23, sense fallar la consulta de la ruta.
+
+Fonts oficials consultades el 13/12/2026:
+
+- [Quotes del pla HeiGIT](https://account.heigit.org/info/plans) i
+  [restriccions de l'API allotjada ORS](https://openrouteservice.org/restrictions/).
+- [Directions API d'ORS](https://giscience.github.io/openrouteservice/v9.10.0/api-reference/endpoints/directions/) i
+  [perfils de routing d'ORS](https://giscience.github.io/openrouteservice/v9.10.0/run-instance/configuration/engine/profiles).
+- [Servidor demo OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) i
+  [política d'ús](https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy).
+- [Preus de GraphHopper](https://www.graphhopper.com/pricing/) i
+  [documentació de Directions API](https://docs.graphhopper.com/openapi/routing).

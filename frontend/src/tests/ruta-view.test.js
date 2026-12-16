@@ -10,6 +10,7 @@ import RutaView from "../views/RutaView.vue";
 const servei = vi.hoisted(() => ({
   llistaRutaAvui: vi.fn(),
   llistaRutaDema: vi.fn(),
+  obteRecorregutRutaAvui: vi.fn(),
 }));
 
 vi.mock("../services/ruta.js", () => servei);
@@ -329,11 +330,13 @@ describe("selector de ruta d'avui o de demà (US25-T4)", () => {
     servei.llistaRutaDema.mockResolvedValue([pendent(recollida(30, 1, 40)), pendent(lliurament(31, 2, 40))]);
     await renderitza();
     expect(wrapper.find(".boto-completada").exists()).toBe(true);
+    const cridesRecorregut = servei.obteRecorregutRutaAvui.mock.calls.length;
 
     await opcio("Demà").trigger("click");
     await flushPromises();
 
     expect(servei.llistaRutaDema).toHaveBeenCalledTimes(1);
+    expect(servei.obteRecorregutRutaAvui).toHaveBeenCalledTimes(cridesRecorregut);
     expect(wrapper.find("h1").text()).toBe("La meva ruta de demà");
     expect(opcio("Demà").attributes("aria-pressed")).toBe("true");
     expect(parades()).toHaveLength(2);
@@ -369,5 +372,54 @@ describe("selector de ruta d'avui o de demà (US25-T4)", () => {
     expect(parades()).toHaveLength(4);
     expect(wrapper.find(".boto-completada").exists()).toBe(true);
     expect(wrapper.find(".nota-dema").exists()).toBe(false);
+  });
+});
+
+describe("recorregut pels carrers (US23-T5)", () => {
+  const ambUbicacio = [
+    { ...ruta[0], adreca: { ...ruta[0].adreca, latitud: 41.386016, longitud: 2.169408 } },
+    { ...ruta[1], adreca: { ...ruta[1].adreca, latitud: 41.403629, longitud: 2.174355 } },
+  ];
+
+  it("demana el recorregut i el mostra al mapa", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ambUbicacio);
+    servei.obteRecorregutRutaAvui.mockResolvedValue({
+      geometria: [
+        [2.169408, 41.386016],
+        [2.174355, 41.403629],
+      ],
+      distancia_m: 2400,
+      durada_s: 600,
+    });
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-testid="resum-recorregut"]').text()).toContain("2,4 km");
+    expect(wrapper.find(".avis-recorregut").exists()).toBe(false);
+  });
+
+  it("si el recorregut falla, manté la ruta i avisa", async () => {
+    servei.llistaRutaAvui.mockResolvedValue(ambUbicacio);
+    servei.obteRecorregutRutaAvui.mockRejectedValue({ response: { status: 409 } });
+    await renderitza();
+
+    expect(parades()).toHaveLength(2);
+    expect(wrapper.find(".marcador-parada").exists()).toBe(true);
+    expect(wrapper.find(".avis-recorregut").exists()).toBe(true);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("no demana el recorregut si avui no hi ha parades", async () => {
+    servei.llistaRutaAvui.mockResolvedValue([]);
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).not.toHaveBeenCalled();
+  });
+
+  it("no demana el recorregut si la ruta no s'ha pogut carregar", async () => {
+    servei.llistaRutaAvui.mockRejectedValue(new Error("Network Error"));
+    await renderitza();
+
+    expect(servei.obteRecorregutRutaAvui).not.toHaveBeenCalled();
   });
 });
