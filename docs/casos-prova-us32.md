@@ -1,10 +1,9 @@
 # Casos de prova: valorar els llibres que he llegit (US32)
 
 Casos de prova de la US32, elaborats a partir dels criteris d'acceptació, de
-l'endpoint de valorar de la US32-T1 i de la fitxa del llibre de la US32-T2. La
-valoració des de la fitxa del frontend (US32-T5) encara no està feta: aquí se'n
-fixa el comportament que s'espera. Serveixen de base per als tests de l'API i
-E2E. Qualsevol canvi d'aquest document passa per pull request.
+l'endpoint de valorar de la US32-T1, de la fitxa del llibre de la US32-T2 i de
+la valoració des de la fitxa del frontend de la US32-T5. Serveixen de base per
+als tests de l'API i E2E. Qualsevol canvi d'aquest document passa per pull request.
 
 ## Història i criteris d'acceptació
 
@@ -238,14 +237,21 @@ E2E. Qualsevol canvi d'aquest document passa per pull request.
 
 | Criteri d'acceptació | Casos que el cobreixen | Cobertura |
 |---|---|---|
-| CA1: valorar d'1 a 5 un llibre retornat, una vegada | CP-US32-01, CP-US32-02, CP-US32-06 | Cobert a l'API, la fitxa pendent de la T5 |
-| CA2: valorar, canviar i treure des de la fitxa | CP-US32-01 a CP-US32-04, CP-US32-09 | Cobert a l'API, la fitxa pendent de la T5 |
-| CA3: no es pot valorar sense haver-lo tornat | CP-US32-05 | Cobert a l'API, la fitxa pendent de la T5 |
+| CA1: valorar d'1 a 5 un llibre retornat, una vegada | CP-US32-01, CP-US32-02, CP-US32-06 | Cobert |
+| CA2: valorar, canviar i treure des de la fitxa | CP-US32-01 a CP-US32-04, CP-US32-09 | Cobert |
+| CA3: no es pot valorar sense haver-lo tornat | CP-US32-05 | Cobert |
 | CA4: mitjana i nombre al dia | CP-US32-07 | Cobert |
-| CA5: només usuaris lectors | CP-US32-08, CP-US32-09 | Cobert a l'API, la fitxa pendent de la T5 |
+| CA5: només usuaris lectors | CP-US32-08, CP-US32-09 | Cobert |
 
-Els casos de l'API els cobreixen `backend/cataleg/test_valoracions.py`
-(US32-T1) i `backend/cataleg/test_detall_llibre.py` (US32-T2).
+Els casos marcats amb pytest-django són als tests del backend:
+`backend/cataleg/test_valoracions.py` (US32-T1),
+`backend/cataleg/test_detall_llibre.py` (US32-T2) i
+`backend/cataleg/test_flux_valoracions.py` (US32-T3, flux complet i operacions
+alhora). Els marcats amb Playwright són a `frontend/e2e/valoracions.spec.js`
+(US32-T8): CP-US32-01, CP-US32-02, CP-US32-03, CP-US32-04, CP-US32-05,
+CP-US32-08 i CP-US32-09. Els marcats amb Vitest són a `frontend/src/tests/`
+(US32-T5 i T6); l'error d'una puntuació invàlida a la fitxa (CP-US32-06) el
+cobreix `llibre-detall-view.test.js`.
 
 ## Decisions i abast
 
